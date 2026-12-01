@@ -202,14 +202,23 @@ class VivintEntity(CoordinatorEntity):
 
     device: VivintDevice
 
-    def __init__(self, device: VivintDevice, hub: VivintHub) -> None:
+    def __init__(
+        self,
+        device: VivintDevice,
+        hub: VivintHub,
+        connections: set[tuple[str, str]] | None = None,
+    ) -> None:
         """Pass coordinator to CoordinatorEntity."""
         super().__init__(hub.coordinator)
         self.device = device
         self.hub = hub
 
         device = self.device.parent if self.device.is_subdevice else self.device
+        # Connections are passed in at construction because DeviceInfo is a
+        # TypedDict on older supported HA versions and a dataclass on newer
+        # ones, so neither item nor attribute assignment works on all of them.
         self._attr_device_info = DeviceInfo(
+            **({"connections": connections} if connections else {}),
             identifiers={get_device_id(device)},
             name=device.name if device.name else type(device).__name__,
             manufacturer=device.manufacturer,
