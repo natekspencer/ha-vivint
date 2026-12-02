@@ -19,6 +19,13 @@
 
 Home Assistant integration for a Vivint home security system.
 
+This integration connects to Vivint's cloud using your Vivint account, the same one you use in the Vivint app. It does not connect directly to your panel and does not support legacy Alarm.com-based Vivint systems. Communication with Vivint is handled by the open-source [vivintpy](https://github.com/natekspencer/vivintpy) library.
+
+## ✅ Requirements
+
+- A Vivint account that you can still sign in to with the Vivint app. If you no longer have access to the app, for example after cancelling your Vivint service, this integration won't work.
+- A panel supported by the current Vivint app. Legacy panels from before Vivint moved off Alarm.com are not supported.
+
 <!-- BEGIN AUTO-GENERATED INSTALLATION -->
 
 ## ⬇️ Installation
