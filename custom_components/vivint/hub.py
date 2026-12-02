@@ -116,11 +116,11 @@ class VivintHub:
             return self.save_session()
         except VivintSkyApiMfaRequiredError:
             raise
-        except VivintSkyApiAuthenticationError:
-            _LOGGER.error("Invalid credentials")
+        except VivintSkyApiAuthenticationError as ex:
+            _LOGGER.error("Invalid credentials: %s", ex)
             raise
-        except (VivintSkyApiError, ClientResponseError, ClientConnectorError):
-            _LOGGER.error("Unable to connect to the Vivint API")
+        except (VivintSkyApiError, ClientResponseError, ClientConnectorError) as ex:
+            _LOGGER.error("Unable to connect to the Vivint API: %s", ex)
             raise
 
     async def disconnect(self) -> None:
