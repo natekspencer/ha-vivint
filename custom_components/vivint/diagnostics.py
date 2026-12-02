@@ -17,6 +17,10 @@ TO_REDACT = {
     CONF_DISARM_CODE,
     CONF_REFRESH_TOKEN,
     "caip",  # camera IP address
+    "ceu",  # camera cloud stream URL
+    "ceus",
+    "ciu",  # camera panel stream URL
+    "cius",
     "cmac",  # camera MAC address
     "e",  # email
     "password",

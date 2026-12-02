@@ -31,4 +31,6 @@ async def test_diagnostics(
     assert sensor["data"]["ser"] == REDACTED
     assert sensor["data"]["n"] == "Front Door"
     assert sensor["data"]["eqt"] is not None
-    assert devices[CAMERA_ID]["data"]["cmac"] == REDACTED
+    camera = devices[CAMERA_ID]["data"]
+    for key in ("cmac", "ciu", "cius", "ceu", "ceus"):
+        assert camera[key] == REDACTED, key
