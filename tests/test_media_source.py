@@ -44,6 +44,7 @@ class FakeDvr:
     def __init__(self) -> None:
         """Initialize the fake DVR."""
         self.fail = False
+        self.disconnected = False
         self.segment_failure: str | None = None
 
     async def get_status(self) -> dict:
@@ -66,6 +67,8 @@ class FakeDvr:
 
     async def get_playlist(self, camera_id: int, recording_id: str) -> str:
         """Return the playlist of a recording."""
+        if self.disconnected:
+            raise SpaceMonkeyError("The DVR has been disconnected")
         lines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:14"]
         for number in range(1, SEGMENT_COUNT + 1):
             lines += [f"#EXTINF:{SEGMENT_SECONDS}.000000,", f"stream{number}.ts"]
@@ -450,6 +453,41 @@ async def test_resolving_while_the_dvr_is_replaced_plays_from_the_new_one(
     resp = await client.get(f"{play.url.rsplit('/', 1)[0]}/{RECORDING_ID}/stream151.ts")
 
     assert resp.status == 200
+
+
+async def test_resolving_retries_with_the_new_dvr_after_a_refresh_closes_the_old(
+    hass: HomeAssistant, entry: MockConfigEntry, dvr: FakeDvr
+) -> None:
+    """Test a DVR disconnected by a refresh during resolution is replaced, once."""
+    source = await media_source.async_get_media_source(hass)
+    get_recordings = dvr.get_recordings
+
+    async def replace_meanwhile(camera_id: int) -> list[DvrRecording]:
+        recordings = await get_recordings(camera_id)
+        dvr.disconnected = True
+        entry.runtime_data.account.systems[0].dvr = FakeDvr()
+        return recordings
+
+    dvr.get_recordings = replace_meanwhile  # type: ignore[method-assign]
+
+    play = await source.async_resolve_media(
+        _item(hass, _ident(entry, "HOUR", CAMERA_ID, "20261024T1800Z"))
+    )
+
+    assert play.url.startswith("/api/vivint/dvr/")
+
+
+async def test_resolving_does_not_retry_when_the_dvr_did_not_change(
+    hass: HomeAssistant, entry: MockConfigEntry, dvr: FakeDvr
+) -> None:
+    """Test a failing DVR that is still the current one is reported."""
+    source = await media_source.async_get_media_source(hass)
+    dvr.disconnected = True
+
+    with pytest.raises(Unresolvable):
+        await source.async_resolve_media(
+            _item(hass, _ident(entry, "HOUR", CAMERA_ID, "20261024T1800Z"))
+        )
 
 
 async def test_segment_of_a_system_without_a_dvr_is_not_found(

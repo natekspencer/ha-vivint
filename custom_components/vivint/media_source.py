@@ -302,10 +302,17 @@ class VivintMediaSource(MediaSource):
             raise Unresolvable(f"Unknown media identifier: {item.identifier}") from err
 
         end = start + timedelta(hours=1)
-        try:
-            parts = await self._segments_between(dvr, camera_id, start, end)
-        except SpaceMonkeyError as err:
-            raise Unresolvable(str(err)) from err
+        for attempt in (1, 2):
+            try:
+                parts = await self._segments_between(dvr, camera_id, start, end)
+            except SpaceMonkeyError as err:
+                # a refresh that replaces the DVR disconnects the one being asked
+                current = _find_dvr(self.hass, entry_id, panel_id)
+                if attempt == 1 and current is not None and current is not dvr:
+                    dvr = current
+                    continue
+                raise Unresolvable(str(err)) from err
+            break
         if not parts:
             raise Unresolvable("There is no footage in that hour")
         # the entry may have unloaded while the DVR was answering, and a token stored
