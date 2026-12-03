@@ -7,30 +7,43 @@ from homeassistant.components.diagnostics import REDACTED
 from homeassistant.core import HomeAssistant
 
 from . import MockConfigEntry
-from .conftest import CAMERA_ID, SENSOR_ID
+from .conftest import SENSOR_ID
 
 
 async def test_diagnostics(
     hass: HomeAssistant, init_integration: MockConfigEntry
 ) -> None:
-    """Test diagnostics include raw device data with secrets redacted."""
+    """Test diagnostics include raw device data with identifiers redacted."""
+    panel_device = init_integration.runtime_data.account.systems[0].alarm_panels[0]
+    sensor_device = next(d for d in panel_device.devices if d.id == SENSOR_ID)
+    # Keys only redacted in the entry are kept in device data
+    sensor_device.data.update({"title": "Sensor title", "e": 1})
+
     diagnostics = await async_get_config_entry_diagnostics(hass, init_integration)
 
     entry = diagnostics["entry"]
-    assert entry["title"] == REDACTED
-    assert entry["data"]["refresh_token"] == REDACTED
-    assert entry["data"]["username"] == REDACTED
+    for key in ("title", "unique_id"):
+        assert entry[key] == REDACTED, key
+    for key in ("refresh_token", "username"):
+        assert entry["data"][key] == REDACTED, key
 
     panel = diagnostics["systems"][0]["alarm_panels"][0]
-    assert panel["data"]["pmac"] == REDACTED
+    for key in ("panid", "parid", "pmac"):
+        assert panel["data"][key] == REDACTED, key
     assert "d" not in panel["data"]
 
-    devices = {device["data"]["_id"]: device for device in panel["devices"]}
-    sensor = devices[SENSOR_ID]
+    devices = {device["data"]["n"]: device for device in panel["devices"]}
+    for device in devices.values():
+        assert device["data"]["_id"] == REDACTED
+        assert device["data"]["panid"] == REDACTED
+
+    sensor = devices["Front Door"]
     assert sensor["class"] == "WirelessSensor"
     assert sensor["data"]["ser"] == REDACTED
-    assert sensor["data"]["n"] == "Front Door"
     assert sensor["data"]["eqt"] is not None
-    camera = devices[CAMERA_ID]["data"]
+    assert sensor["data"]["title"] == "Sensor title"
+    assert sensor["data"]["e"] == 1
+
+    camera = devices["Doorbell"]["data"]
     for key in ("cmac", "ciu", "cius", "ceu", "ceus"):
         assert camera[key] == REDACTED, key
