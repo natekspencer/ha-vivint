@@ -315,7 +315,7 @@ async def test_resolve_and_play(
     play = await source.async_resolve_media(
         _item(hass, _ident(entry, "HOUR", CAMERA_ID, "20261024T1800Z"))
     )
-    assert play.mime_type == "application/vnd.apple.mpegurl"
+    assert play.mime_type == "application/x-mpegURL"
     assert play.url.startswith("/api/vivint/dvr/")
 
     resp = await client.get(play.url, headers={"Origin": CORS_ORIGIN})

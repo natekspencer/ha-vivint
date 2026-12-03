@@ -41,6 +41,8 @@ DATA_VIEW_REGISTERED = f"{DOMAIN}_dvr_view_registered"
 PLAYBACK_URL = "/api/vivint/dvr/{token}/stream.m3u8"
 PLAYBACK_LIFETIME = timedelta(hours=3)
 PLAYLIST_MIME_TYPE = "application/vnd.apple.mpegurl"
+# the frontend only opens its HLS player for this type
+PLAY_MEDIA_MIME_TYPE = "application/x-mpegURL"
 SEGMENT_PATH = re.compile(r"^(?P<recording>[\w:-]+)/stream(?P<number>\d+)\.ts$")
 SEGMENT_MIME_TYPE = "video/mp2t"
 
@@ -337,7 +339,7 @@ class VivintMediaSource(MediaSource):
             },
             expires=now + PLAYBACK_LIFETIME,
         )
-        return PlayMedia(PLAYBACK_URL.format(token=token), PLAYLIST_MIME_TYPE)
+        return PlayMedia(PLAYBACK_URL.format(token=token), PLAY_MEDIA_MIME_TYPE)
 
     @staticmethod
     async def _segments_between(
