@@ -26,20 +26,40 @@ ENTRY_TO_REDACT = {
 }
 DEVICE_TO_REDACT = {
     "_id",  # device id, or the panel id for the panel itself
+    "battserial",  # panel battery serial number
     "caip",  # camera IP address
     "ceu",  # camera cloud stream URL
     "ceus",
+    "cetu",  # camera cloud tunnel stream URL
+    "cetus",
     "ciu",  # camera panel stream URL
     "cius",
     "cmac",  # camera MAC address
+    "cou",  # camera panel stream URL
+    "cous",
+    "cssid",  # camera Wi-Fi network name
+    "iccid",  # panel SIM card id
+    "iiccid",
+    "last_known_ip_address",  # camera IP address
+    "mac_address",  # network device MAC address
+    "mdn",  # panel cellular phone number
+    "modem_serial_number",  # panel modem IMEI
+    "mseri",
     "panid",  # panel id
     "parid",  # partition id
     "pmac",  # panel MAC address
     "pswd",  # camera password
+    "public_ip",  # panel public IP address
     "ser",  # serial number
     "ser32",
+    "serial_alnum",  # panel serial number
+    "serial_number",
+    "ssid",  # network module Wi-Fi network name
     "ucl",  # user code list
     "un",  # camera username
+    "uuid",  # camera/network device id, which can contain its MAC address
+    "wifi_ap_mac",  # panel Wi-Fi MAC address
+    "wisd",  # panel Wi-Fi network name
 }
 
 
