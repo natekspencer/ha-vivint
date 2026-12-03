@@ -47,7 +47,6 @@ SYSTEM: dict[str, Any] = {
             {
                 "panid": PANEL_ID,
                 "parid": 1,
-                "pmac": "00:11:22:33:44:55",
                 "s": 0,
                 "d": [
                     {
@@ -59,6 +58,12 @@ SYSTEM: dict[str, Any] = {
                         "csv": "1.0.0",
                         "sus": "Idle",
                         "can_reboot": True,
+                        "wifi_ap_mac": "02:00:00:00:00:01",
+                        "iccid": "0000000000000000000",
+                        "mdn": "5550000000",
+                        "public_ip": "192.0.2.1",
+                        "wisd": "Example Wi-Fi",
+                        "mpv": {"serial_number": "0000000000"},
                     },
                     {
                         "_id": SENSOR_ID,

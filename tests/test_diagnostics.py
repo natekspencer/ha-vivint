@@ -28,7 +28,7 @@ async def test_diagnostics(
         assert entry["data"][key] == REDACTED, key
 
     panel = diagnostics["systems"][0]["alarm_panels"][0]
-    for key in ("panid", "parid", "pmac"):
+    for key in ("panid", "parid"):
         assert panel["data"][key] == REDACTED, key
     assert "d" not in panel["data"]
 
@@ -43,6 +43,11 @@ async def test_diagnostics(
     assert sensor["data"]["eqt"] is not None
     assert sensor["data"]["title"] == "Sensor title"
     assert sensor["data"]["e"] == 1
+
+    panel_data = devices["Panel"]["data"]
+    for key in ("wifi_ap_mac", "iccid", "mdn", "public_ip", "wisd"):
+        assert panel_data[key] == REDACTED, key
+    assert panel_data["mpv"]["serial_number"] == REDACTED
 
     camera = devices["Doorbell"]["data"]
     for key in ("cmac", "ciu", "cius", "ceu", "ceus"):

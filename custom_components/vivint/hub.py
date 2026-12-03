@@ -29,6 +29,7 @@ from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, format_mac
 from homeassistant.helpers.entity import DeviceInfo, EntityDescription
 from homeassistant.helpers.update_coordinator import (
     CoordinatorEntity,
@@ -49,6 +50,13 @@ def get_device_id(device: VivintDevice) -> tuple[str, str]:
         DOMAIN,
         f"{device.panel_id}-{device.parent.id if device.is_subdevice else device.id}",
     )
+
+
+def get_device_connections(device: VivintDevice) -> set[tuple[str, str]]:
+    """Get device registry connections for device."""
+    if isinstance(device, AlarmPanel) and (mac := device.mac_address):
+        return {(CONNECTION_NETWORK_MAC, format_mac(mac))}
+    return set()
 
 
 def has_capability(device: VivintDevice, category: Category, capability: Capability):
@@ -171,7 +179,9 @@ class VivintBaseEntity(CoordinatorEntity):
         prefix = f"{device.alarm_panel.id}-" if device.alarm_panel else ""
         self._attr_unique_id = f"{prefix}{device.id}-{entity_description.key}"
         device = self.device.parent if self.device.is_subdevice else self.device
+        connections = get_device_connections(device)
         self._attr_device_info = DeviceInfo(
+            **({"connections": connections} if connections else {}),
             identifiers={get_device_id(device)},
             name=device.name if device.name else type(device).__name__,
             manufacturer=device.manufacturer,
@@ -214,6 +224,7 @@ class VivintEntity(CoordinatorEntity):
         self.hub = hub
 
         device = self.device.parent if self.device.is_subdevice else self.device
+        connections = connections or get_device_connections(device)
         # Connections are passed in at construction because DeviceInfo is a
         # TypedDict on older supported HA versions and a dataclass on newer
         # ones, so neither item nor attribute assignment works on all of them.

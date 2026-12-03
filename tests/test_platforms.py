@@ -22,7 +22,7 @@ from homeassistant.components.climate import (
 )
 from homeassistant.const import ATTR_TEMPERATURE, Platform
 from homeassistant.core import HomeAssistant, State
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from . import PANEL_ID, MockConfigEntry, setup_integration
 from .conftest import THERMOSTAT_ID
@@ -211,3 +211,16 @@ async def test_alarm_panel_changed_by_uses_the_history(
     assert state is not None
     assert state.attributes[ATTR_CHANGED_BY] == "Keyfob"
     assert state.attributes[ATTR_CHANGED_BY_MESSAGE] == message
+
+
+async def test_alarm_panel_device_connections(
+    hass: HomeAssistant, init_integration: MockConfigEntry
+) -> None:
+    """Test the panel device has the physical panel's Wi-Fi MAC as a connection."""
+    devices = dr.async_entries_for_config_entry(
+        dr.async_get(hass), init_integration.entry_id
+    )
+    panel = next(
+        d for d in devices if (DOMAIN, f"{PANEL_ID}-{PANEL_ID}") in d.identifiers
+    )
+    assert panel.connections == {(dr.CONNECTION_NETWORK_MAC, "02:00:00:00:00:01")}
