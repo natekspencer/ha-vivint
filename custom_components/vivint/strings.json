@@ -75,6 +75,25 @@
           }
         }
       }
+    },
+    "select": {
+      "chime": {
+        "name": "Chime",
+        "state": {
+          "none": "None",
+          "traditional_doorbell": "Traditional doorbell",
+          "elevator_doorbell": "Elevator doorbell",
+          "insight": "Insight",
+          "low_double": "Low double",
+          "piano": "Piano",
+          "sparkle": "Sparkle",
+          "high_double": "High double",
+          "melody": "Melody",
+          "missile_warning": "Missile warning",
+          "trip_wire": "Trip wire",
+          "intruder_alert": "Intruder alert"
+        }
+      }
     }
   }
 }

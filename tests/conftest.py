@@ -73,6 +73,8 @@ SYSTEM: dict[str, Any] = {
                         "b": 0,
                         "ta": False,
                         "bl": 90,
+                        "che": True,
+                        "ch": 1,
                     },
                     {
                         "_id": LOCK_ID,

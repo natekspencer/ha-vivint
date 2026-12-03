@@ -14,7 +14,7 @@ from custom_components.vivint.device_trigger import TRIGGER_TYPES
 from homeassistant.helpers.entity import EntityDescription
 
 INTEGRATION_DIR = Path(__file__).parent.parent / "custom_components" / "vivint"
-PLATFORMS = ("binary_sensor", "button", "event", "switch", "update")
+PLATFORMS = ("binary_sensor", "button", "event", "select", "switch", "update")
 
 
 def _load(name: str) -> dict[str, Any]:

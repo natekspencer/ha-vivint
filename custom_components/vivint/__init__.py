@@ -55,6 +55,7 @@ PLATFORMS = [
     Platform.EVENT,
     Platform.LIGHT,
     Platform.LOCK,
+    Platform.SELECT,
     Platform.SENSOR,
     Platform.SWITCH,
     Platform.UPDATE,
@@ -107,9 +108,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: VivintConfigEntry) -> bo
         if getattr(device, "battery_level", None) is not None:
             async_dispatcher_send(hass, f"{DOMAIN}_{entry.entry_id}_add_sensor", device)
         if isinstance(device, WirelessSensor):
-            async_dispatcher_send(
-                hass, f"{DOMAIN}_{entry.entry_id}_add_binary_sensor", device
-            )
+            for platform in (Platform.BINARY_SENSOR, Platform.SELECT):
+                async_dispatcher_send(
+                    hass, f"{DOMAIN}_{entry.entry_id}_add_{platform}", device
+                )
 
     @callback
     def async_on_device_deleted(device: VivintDevice) -> None:
