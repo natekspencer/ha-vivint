@@ -54,7 +54,7 @@ class Playback:
     """A playlist that has been handed to a player, with what it may fetch."""
 
     entry_id: str
-    dvr: SpaceMonkeyDvr
+    panel_id: str
     camera_id: int
     playlist: str
     segments: dict[str, range]
@@ -67,6 +67,19 @@ async def async_get_media_source(hass: HomeAssistant) -> VivintMediaSource:
         hass.http.register_view(VivintDvrView())
         hass.data[DATA_VIEW_REGISTERED] = True
     return VivintMediaSource(hass)
+
+
+def _find_dvr(
+    hass: HomeAssistant, entry_id: str, panel_id: str
+) -> SpaceMonkeyDvr | None:
+    """Return the current DVR of the Vivint system, if its entry is loaded."""
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if entry is None or entry.state is not ConfigEntryState.LOADED:
+        return None
+    for system in entry.runtime_data.account.systems:
+        if str(system.id) == panel_id:
+            return system.dvr
+    return None
 
 
 def build_playlist(parts: list[tuple[DvrRecording, list[DvrSegment]]]) -> str:
@@ -122,9 +135,8 @@ class VivintMediaSource(MediaSource):
         entry = self.hass.config_entries.async_get_entry(entry_id)
         if entry is None or entry.state is not ConfigEntryState.LOADED:
             raise BrowseError("The Vivint integration is not loaded")
-        for system in entry.runtime_data.account.systems:
-            if str(system.id) == panel_id and system.dvr:
-                return system.dvr
+        if dvr := _find_dvr(self.hass, entry_id, panel_id):
+            return dvr
         raise BrowseError("No DVR was found for that Vivint system")
 
     async def async_browse_media(self, item: MediaSourceItem) -> BrowseMediaSource:
@@ -296,14 +308,10 @@ class VivintMediaSource(MediaSource):
             raise Unresolvable(str(err)) from err
         if not parts:
             raise Unresolvable("There is no footage in that hour")
-        # the entry may have unloaded or reloaded while the DVR was answering, and
-        # a token stored now would keep a DVR that has been disconnected
-        try:
-            current = self._dvr(entry_id, panel_id)
-        except BrowseError:
-            current = None
-        if current is not dvr:
-            raise Unresolvable("The Vivint integration was reloaded")
+        # the entry may have unloaded while the DVR was answering, and a token stored
+        # now would outlive the purge of the entry's playbacks
+        if _find_dvr(self.hass, entry_id, panel_id) is None:
+            raise Unresolvable("The Vivint integration was unloaded")
 
         playbacks: dict[str, Playback] = self.hass.data.setdefault(DATA_PLAYBACKS, {})
         now = dt_util.utcnow()
@@ -313,7 +321,7 @@ class VivintMediaSource(MediaSource):
         token = secrets.token_urlsafe(24)
         playbacks[token] = Playback(
             entry_id=entry_id,
-            dvr=dvr,
+            panel_id=panel_id,
             camera_id=camera_id,
             playlist=build_playlist(parts),
             segments={
@@ -380,10 +388,16 @@ class VivintDvrView(HomeAssistantView):
         if number not in playback.segments.get(recording, range(0)):
             return web.Response(status=404)
 
+        # Look the DVR up on each request: a refresh of the system can replace it and
+        # disconnect the one that was current when the playback was resolved.
+        dvr = _find_dvr(hass, playback.entry_id, playback.panel_id)
+        if dvr is None:
+            return web.Response(status=404)
+
         response = web.StreamResponse(headers={"Content-Type": SEGMENT_MIME_TYPE})
         try:
             async with aclosing(
-                playback.dvr.stream_segment(playback.camera_id, recording, number)
+                dvr.stream_segment(playback.camera_id, recording, number)
             ) as chunks:
                 async for chunk in chunks:
                     if not response.prepared:

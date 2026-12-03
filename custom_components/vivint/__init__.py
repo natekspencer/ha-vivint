@@ -206,7 +206,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: VivintConfigEntry) -> bo
 
 async def async_unload_entry(hass: HomeAssistant, entry: VivintConfigEntry) -> bool:
     """Unload config entry."""
-    # a playback holds a DVR of the connection that is closing
+    # a playback streams through the connection that is closing
     playbacks = hass.data.get(DATA_PLAYBACKS, {})
     for token in [t for t, p in playbacks.items() if p.entry_id == entry.entry_id]:
         del playbacks[token]

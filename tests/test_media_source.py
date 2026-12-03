@@ -403,26 +403,71 @@ async def test_player_disconnect_is_not_logged_as_a_dvr_failure(
     assert "Error handling request" not in caplog.text
 
 
-async def test_resolving_while_the_entry_reloads_stores_no_playback(
-    hass: HomeAssistant, entry: MockConfigEntry, dvr: FakeDvr
+async def test_playback_continues_after_the_dvr_is_replaced(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    dvr: FakeDvr,
+    hass_client_no_auth: ClientSessionGenerator,
 ) -> None:
-    """Test a resolution that finishes after a reload doesn't keep the old DVR."""
+    """Test a refresh that replaces the system's DVR doesn't break a playback."""
     source = await media_source.async_get_media_source(hass)
+    client = await hass_client_no_auth()
+    play = await source.async_resolve_media(
+        _item(hass, _ident(entry, "HOUR", CAMERA_ID, "20261024T1800Z"))
+    )
+    # the refresh disconnects the DVR the playback was resolved with
+    dvr.segment_failure = "before"
+    entry.runtime_data.account.systems[0].dvr = FakeDvr()
+
+    resp = await client.get(f"{play.url.rsplit('/', 1)[0]}/{RECORDING_ID}/stream151.ts")
+
+    assert resp.status == 200
+    assert await resp.read() == SEGMENT_BYTES
+
+
+async def test_resolving_while_the_dvr_is_replaced_plays_from_the_new_one(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    dvr: FakeDvr,
+    hass_client_no_auth: ClientSessionGenerator,
+) -> None:
+    """Test a resolution that finishes after the DVR was replaced still plays."""
+    source = await media_source.async_get_media_source(hass)
+    client = await hass_client_no_auth()
     get_recordings = dvr.get_recordings
 
-    async def reload_meanwhile(camera_id: int) -> list[DvrRecording]:
+    async def replace_meanwhile(camera_id: int) -> list[DvrRecording]:
         recordings = await get_recordings(camera_id)
+        dvr.segment_failure = "before"
         entry.runtime_data.account.systems[0].dvr = FakeDvr()
         return recordings
 
-    dvr.get_recordings = reload_meanwhile  # type: ignore[method-assign]
+    dvr.get_recordings = replace_meanwhile  # type: ignore[method-assign]
+    play = await source.async_resolve_media(
+        _item(hass, _ident(entry, "HOUR", CAMERA_ID, "20261024T1800Z"))
+    )
 
-    with pytest.raises(Unresolvable):
-        await source.async_resolve_media(
-            _item(hass, _ident(entry, "HOUR", CAMERA_ID, "20261024T1800Z"))
-        )
+    resp = await client.get(f"{play.url.rsplit('/', 1)[0]}/{RECORDING_ID}/stream151.ts")
 
-    assert not hass.data.get(DATA_PLAYBACKS)
+    assert resp.status == 200
+
+
+async def test_segment_of_a_system_without_a_dvr_is_not_found(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    hass_client_no_auth: ClientSessionGenerator,
+) -> None:
+    """Test a playback whose system no longer has a DVR serves no segments."""
+    source = await media_source.async_get_media_source(hass)
+    client = await hass_client_no_auth()
+    play = await source.async_resolve_media(
+        _item(hass, _ident(entry, "HOUR", CAMERA_ID, "20261024T1800Z"))
+    )
+    entry.runtime_data.account.systems[0].dvr = None
+
+    resp = await client.get(f"{play.url.rsplit('/', 1)[0]}/{RECORDING_ID}/stream151.ts")
+
+    assert resp.status == 404
 
 
 async def test_unloading_clears_playbacks_of_a_replaced_dvr(
