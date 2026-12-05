@@ -146,10 +146,27 @@ SYSTEM: dict[str, Any] = {
                         "act": "vivint_dbc350_camera_device",
                         "n": "Doorbell",
                         "cmac": "aa:bb:cc:dd:ee:ff",
+                        "cda": False,
                         "ciu": ["rtsp://192.168.1.2:8554/Video-70"],
                         "cius": ["rtsp://192.168.1.2:8554/Video-70_SD"],
                         "ceu": ["rtsp://v.vivint.example:5544/1/Video-70"],
                         "ceus": ["rtsp://v.vivint.example:5544/1/Video-70_SD"],
+                        "camera_internal_tls_url": [
+                            "rtsps://192-168-1-2.1234.device.vivint.example:8332/Video-70"
+                        ],
+                        "camera_internal_tls_url_sd": [
+                            "rtsps://192-168-1-2.1234.device.vivint.example:8332/Video-70_SD"
+                        ],
+                        "cia": "https://192.168.1.2:8557/Audio-70",
+                        "ceah": {"X-Destination-Host": "10.0.0.1:8555"},
+                        "stg": {
+                            "analytics_opt_in_audit": [
+                                {
+                                    "value": True,
+                                    "user": {"_id": "user-1", "n": "Jane Doe"},
+                                }
+                            ]
+                        },
                         "sv": "2.0.0",
                         "ol": True,
                         "cex": False,
