@@ -1,6 +1,9 @@
 {
   "domain": "vivint",
   "name": "Vivint",
+  "categories": [
+    "security_safety.alarm_systems"
+  ],
   "codeowners": [
     "@natekspencer"
   ],
