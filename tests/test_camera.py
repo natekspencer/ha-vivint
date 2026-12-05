@@ -267,6 +267,80 @@ async def test_stale_offline_check_is_discarded(
         assert get_image_mock.await_count == 2
 
 
+@pytest.mark.parametrize("image", [b"frame", None])
+async def test_offline_check_discarded_after_entity_removal(
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    freezer: FrozenDateTimeFactory,
+    image: bytes | None,
+) -> None:
+    """Test a check still running when the entity is removed has no effect."""
+    _, camera, device = await _setup_camera(hass)
+    await hass.data[DATA_CAMERA_PREFS].async_update(
+        camera.entity_id, preload_stream=True
+    )
+    _poll_camera_online(mock_api, False)
+    clock = _Clock(hass, freezer)
+    release_check = asyncio.Event()
+
+    async def get_image(**_: object) -> bytes | None:
+        await release_check.wait()
+        return image
+
+    with (
+        patch(GET_IMAGE, side_effect=get_image) as get_image_mock,
+        patch.object(camera, "async_create_stream", AsyncMock()) as create_stream,
+    ):
+        device.handle_pubnub_message({"ol": False})
+        await hass.async_block_till_done()
+        er.async_get(hass).async_remove(camera.entity_id)
+        await hass.async_block_till_done()
+        release_check.set()
+        await hass.async_block_till_done(wait_background_tasks=True)
+        await clock.advance(timedelta(days=2))
+
+    get_image_mock.assert_awaited_once()
+    create_stream.assert_not_called()
+
+
+async def test_preload_start_discarded_when_offline_during_creation(
+    hass: HomeAssistant, mock_api: MagicMock
+) -> None:
+    """Test a stream created as the camera goes offline is stopped, not started."""
+    _, camera, device = await _setup_camera(hass)
+    await hass.data[DATA_CAMERA_PREFS].async_update(
+        camera.entity_id, preload_stream=True
+    )
+    _poll_camera_online(mock_api, False)
+    with patch(GET_IMAGE, return_value=None):
+        await _go_offline(hass, device)
+
+    release_creation = asyncio.Event()
+    new_stream = _mock_stream(preload=True)
+    new_stream.start = AsyncMock()
+
+    async def create_stream() -> MagicMock:
+        await release_creation.wait()
+        camera.stream = new_stream
+        return new_stream
+
+    with (
+        patch(GET_IMAGE, return_value=None),
+        patch.object(camera, "async_create_stream", side_effect=create_stream),
+    ):
+        _poll_camera_online(mock_api, True)
+        device.handle_pubnub_message({"ol": True})
+        await hass.async_block_till_done()
+        _poll_camera_online(mock_api, False)
+        device.handle_pubnub_message({"ol": False})
+        release_creation.set()
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    new_stream.start.assert_not_called()
+    assert new_stream.preload_when_stopped == [False]
+    assert camera.stream is None
+
+
 async def test_preloaded_stream_restarts_when_back_online(
     hass: HomeAssistant, mock_api: MagicMock
 ) -> None:

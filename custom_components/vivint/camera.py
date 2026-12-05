@@ -130,8 +130,8 @@ class VivintCameraEntity(VivintEntity, Camera):
         self.__reachable_while_offline = False
         self.__offline_retry_delay = OFFLINE_RETRY_MIN
         self.__cancel_offline_retry: CALLBACK_TYPE | None = None
-        # Bumped whenever the camera goes online or offline, so a stream check
-        # started before that can't apply its stale result
+        # Bumped whenever the camera goes online or offline, or is removed, so
+        # stream work started before that can't apply its stale result
         self.__online_generation = 0
 
     @property
@@ -235,10 +235,16 @@ class VivintCameraEntity(VivintEntity, Camera):
         """
         if self.stream:
             return
+        generation = self.__online_generation
         settings = await get_dynamic_camera_stream_settings(self.hass, self.entity_id)
         if not settings.preload_stream or not (
             stream := await self.async_create_stream()
         ):
+            return
+        if generation != self.__online_generation:
+            # The camera went offline or was removed while the stream was created
+            if stream is self.stream:
+                await self._async_stop_stream()
             return
         stream.add_provider("hls")
         await stream.start()
@@ -275,6 +281,7 @@ class VivintCameraEntity(VivintEntity, Camera):
         leaves the old worker reconnecting to its stream URL in the background.
         """
         await super().async_will_remove_from_hass()
+        self.__online_generation += 1  # Discard any stream check still running
         await self._async_stop_stream()
 
     async def async_camera_image(
