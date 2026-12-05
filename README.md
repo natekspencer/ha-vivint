@@ -43,7 +43,7 @@ This integration is available in the Home Assistant Marketplace.
 3. Select **Install**
 4. Restart Home Assistant if prompted
 
-> ℹ️ Requires Home Assistant 2026.8 or later. On versions before 2026.11, the badge opens HACS instead, where it's in the default repository.
+> ℹ️ Requires Home Assistant 2026.8 or later. On versions before 2026.11, set up [HACS](https://hacs.xyz/docs/use/) first. The badge then opens HACS instead: search for `Vivint` in HACS, select **Download**, and restart Home Assistant.
 
 ### Manual
 
