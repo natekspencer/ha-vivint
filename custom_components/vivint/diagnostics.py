@@ -28,10 +28,14 @@ DEVICE_TO_REDACT = {
     "_id",  # device id, or the panel id for the panel itself
     "battserial",  # panel battery serial number
     "caip",  # camera IP address
+    "camera_internal_tls_url",  # camera panel TLS stream URL, with IP and device host
+    "camera_internal_tls_url_sd",
+    "ceah",  # camera cloud audio headers, with a destination IP address
     "ceu",  # camera cloud stream URL
     "ceus",
     "cetu",  # camera cloud tunnel stream URL
     "cetus",
+    "cia",  # camera panel audio URL, with IP address
     "ciu",  # camera panel stream URL
     "cius",
     "cmac",  # camera MAC address
@@ -57,6 +61,7 @@ DEVICE_TO_REDACT = {
     "ssid",  # network module Wi-Fi network name
     "ucl",  # user code list
     "un",  # camera username
+    "user",  # user name and id in camera settings audit entries
     "uuid",  # camera/network device id, which can contain its MAC address
     "wifi_ap_mac",  # panel Wi-Fi MAC address
     "wisd",  # panel Wi-Fi network name

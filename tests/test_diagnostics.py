@@ -50,5 +50,17 @@ async def test_diagnostics(
     assert panel_data["mpv"]["serial_number"] == REDACTED
 
     camera = devices["Doorbell"]["data"]
-    for key in ("cmac", "ciu", "cius", "ceu", "ceus"):
+    for key in (
+        "cmac",
+        "ciu",
+        "cius",
+        "ceu",
+        "ceus",
+        "camera_internal_tls_url",
+        "camera_internal_tls_url_sd",
+        "cia",
+        "ceah",
+    ):
         assert camera[key] == REDACTED, key
+    assert camera["stg"]["analytics_opt_in_audit"][0]["user"] == REDACTED
+    assert camera["stg"]["analytics_opt_in_audit"][0]["value"] is True
