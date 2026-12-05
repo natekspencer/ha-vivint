@@ -146,6 +146,7 @@ SYSTEM: dict[str, Any] = {
                         "act": "vivint_dbc350_camera_device",
                         "n": "Doorbell",
                         "cmac": "aa:bb:cc:dd:ee:ff",
+                        "cda": False,
                         "ciu": ["rtsp://192.168.1.2:8554/Video-70"],
                         "cius": ["rtsp://192.168.1.2:8554/Video-70_SD"],
                         "ceu": ["rtsp://v.vivint.example:5544/1/Video-70"],
