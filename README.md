@@ -1,7 +1,7 @@
 <!-- BEGIN AUTO-GENERATED HEADER -->
 
 [![Release](https://img.shields.io/github/v/release/natekspencer/ha-vivint?style=for-the-badge)](https://github.com/natekspencer/ha-vivint/releases)
-[![HACS Badge](https://img.shields.io/badge/HACS-default-41BDF5.svg?style=for-the-badge)](https://github.com/hacs/integration)
+[![Marketplace Badge](https://img.shields.io/badge/Marketplace-catalog-41BDF5.svg?style=for-the-badge)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=natekspencer&repository=ha-vivint&category=integration)
 [![Buy Me A Coffee/Beer](https://img.shields.io/badge/Buy_Me_A_☕/🍺-F16061?style=for-the-badge&logo=ko-fi&logoColor=white&labelColor=grey)](https://ko-fi.com/natekspencer)
 [![Sponsor on GitHub](https://img.shields.io/badge/Sponsor_💜-6f42c1?style=for-the-badge&logo=github&logoColor=white&labelColor=grey)](https://github.com/sponsors/natekspencer)
 
@@ -28,18 +28,22 @@ This integration connects to Vivint's cloud using your Vivint account, the same 
 
 <!-- BEGIN AUTO-GENERATED INSTALLATION -->
 
+<!-- ha-marketplace:exclude-start -->
+
 ## ⬇️ Installation
 
-### HACS (Recommended)
+### Marketplace (Recommended)
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=natekspencer&repository=ha-vivint&category=integration)
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=natekspencer&repository=ha-vivint&category=integration)
 
-This integration is available in the default [HACS](https://hacs.xyz/) repository.
+This integration is available in the Home Assistant Marketplace.
 
-1. Use the **My Home Assistant** badge above, or from within Home Assistant, click on **HACS**
-2. Search for `Vivint` and click on the appropriate repository
-3. Click **DOWNLOAD**
-4. Restart Home Assistant
+1. Use the **My Home Assistant** badge above, or in Home Assistant go to **Settings** > **Marketplace**
+2. Search for `Vivint` and select it
+3. Select **Install**
+4. Restart Home Assistant if prompted
+
+> ℹ️ On Home Assistant versions before 2026.11, install it through [HACS](https://hacs.xyz/), where it's in the default repository. The badge above only works on 2026.11 or later.
 
 ### Manual
 
@@ -52,7 +56,9 @@ If you prefer manual installation:
    - Hassbian: `/home/homeassistant/.homeassistant/custom_components`
 3. Restart Home Assistant
 
-> ⚠️ Manual installation will not provide automatic update notifications. HACS installation is recommended unless you have a specific need.
+> ⚠️ Manual installation will not provide automatic update notifications. Marketplace installation is recommended unless you have a specific need.
+
+<!-- ha-marketplace:exclude-end -->
 
 ## ➕ Setup
 
