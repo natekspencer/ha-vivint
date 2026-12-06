@@ -12,13 +12,23 @@ from vivintpy.devices.camera import Camera as VivintCamera
 from custom_components.vivint import services
 from custom_components.vivint.const import DOMAIN
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+    UnknownUser,
+)
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
 from . import MockConfigEntry
+
+try:
+    from pytest_homeassistant.common import MockUser
+except ImportError:  # Home Assistant < 2026.11
+    from pytest_homeassistant_custom_component.common import MockUser
 from .test_media_source import (
     CAMERA_ID,
     PANEL_ID,
@@ -72,13 +82,16 @@ async def camera_entity_fixture(hass: HomeAssistant, dvr: FakeDvr) -> str:
     )
 
 
-async def _get_recording(hass: HomeAssistant, **data) -> dict:
+async def _get_recording(
+    hass: HomeAssistant, context: Context | None = None, **data
+) -> dict:
     """Call the action and return its response."""
     return await hass.services.async_call(
         DOMAIN,
         services.SERVICE_GET_RECORDING,
         data,
         blocking=True,
+        context=context,
         return_response=True,
     )
 
@@ -181,6 +194,65 @@ async def test_get_recording_returns_paths_without_a_url(
 
     assert response["playlist"].startswith("/api/vivint/dvr/")
     assert response["segments"][0]["url"].startswith("/api/vivint/dvr/")
+
+
+async def test_get_recording_never_uses_the_external_url(
+    hass: HomeAssistant, camera_entity: str
+) -> None:
+    """Test links use the local address, not the external URL, when no internal URL is set."""
+    await hass.config.async_update(
+        internal_url=None, external_url="https://vivint.example.com"
+    )
+
+    response = await _get_recording(
+        hass,
+        entity_id=camera_entity,
+        start=HOUR_START.isoformat(),
+        end=(HOUR_START + timedelta(minutes=1)).isoformat(),
+    )
+
+    urls = [response["playlist"], *(s["url"] for s in response["segments"])]
+    assert not any("vivint.example.com" in url for url in urls)
+
+
+async def test_get_recording_for_users_who_may_see_the_camera(
+    hass: HomeAssistant,
+    camera_entity: str,
+    hass_admin_user: MockUser,
+    hass_read_only_user: MockUser,
+) -> None:
+    """Test admins and users whose policy includes the camera get its footage."""
+    hass_read_only_user.mock_policy({"entities": {"entity_ids": {camera_entity: True}}})
+    for user in (hass_admin_user, hass_read_only_user):
+        response = await _get_recording(
+            hass,
+            Context(user_id=user.id),
+            entity_id=camera_entity,
+            start=HOUR_START.isoformat(),
+            end=(HOUR_START + timedelta(minutes=1)).isoformat(),
+        )
+        assert response["segments"]
+
+
+async def test_get_recording_for_users_who_may_not_see_the_camera(
+    hass: HomeAssistant,
+    camera_entity: str,
+    dvr: FakeDvr,
+    hass_read_only_user: MockUser,
+) -> None:
+    """Test users whose policy excludes the camera, or unknown users, are refused."""
+    hass_read_only_user.mock_policy({"entities": {"entity_ids": {"light.x": True}}})
+    dvr.fail = True  # a DVR lookup would raise a different error
+    data = {
+        "entity_id": camera_entity,
+        "start": HOUR_START.isoformat(),
+        "end": (HOUR_START + timedelta(minutes=1)).isoformat(),
+    }
+
+    with pytest.raises(Unauthorized):
+        await _get_recording(hass, Context(user_id=hass_read_only_user.id), **data)
+    with pytest.raises(UnknownUser):
+        await _get_recording(hass, Context(user_id="no-such-user"), **data)
 
 
 @pytest.mark.parametrize(

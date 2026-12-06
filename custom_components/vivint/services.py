@@ -8,6 +8,7 @@ from vivintpy.devices.camera import Camera as VivintCamera
 from vivintpy.exceptions import SpaceMonkeyError
 import voluptuous as vol
 
+from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import (
@@ -17,7 +18,12 @@ from homeassistant.core import (
     SupportsResponse,
     callback,
 )
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+    UnknownUser,
+)
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.util import dt as dt_util
@@ -55,9 +61,13 @@ def _as_utc(value: datetime) -> datetime:
 
 
 def _base_url(hass: HomeAssistant) -> str:
-    """Return the URL Home Assistant can be reached at, or "" to return paths."""
+    """Return Home Assistant's local URL, or "" to return paths.
+
+    External URLs are never used, so links that need no sign-in aren't handed out
+    for an address that may be reachable from the internet.
+    """
     try:
-        return get_url(hass, allow_cloud=False, prefer_external=False)
+        return get_url(hass, allow_cloud=False, allow_external=False)
     except NoURLAvailableError:
         return ""
 
@@ -84,6 +94,17 @@ async def _async_get_recording(call: ServiceCall) -> ServiceResponse:
                 "hours": str(int(MAX_SPAN.total_seconds() // 3600))
             },
         )
+
+    # Footage is as sensitive as the camera itself: only users who may see the
+    # camera can get it
+    if call.context.user_id:
+        user = await hass.auth.async_get_user(call.context.user_id)
+        if user is None:
+            raise UnknownUser(context=call.context)
+        if not user.permissions.check_entity(entity_id, POLICY_READ):
+            raise Unauthorized(
+                context=call.context, entity_id=entity_id, permission=POLICY_READ
+            )
 
     registry_entry = er.async_get(hass).async_get(entity_id)
     if (
