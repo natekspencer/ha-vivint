@@ -102,7 +102,7 @@ data:
 response_variable: recording
 ```
 
-Times without a time zone are taken as Home Assistant's time zone. The URLs use Home Assistant's internal URL, never its external one, so they only work on your local network.
+Times without a time zone are taken as Home Assistant's time zone. The URLs use Home Assistant's internal URL, never its external one. They need no sign-in until they expire, though, so anyone who has one can also use it through any other address your Home Assistant is reachable at: keep them private.
 
 ---
 
