@@ -39,6 +39,7 @@ _LOGGER = logging.getLogger(__name__)
 DATA_VIEW_REGISTERED = f"{DOMAIN}_dvr_view_registered"
 
 PLAYBACK_URL = "/api/vivint/dvr/{token}/stream.m3u8"
+SEGMENT_URL = "/api/vivint/dvr/{token}/{recording}/stream{number}.ts"
 PLAYBACK_LIFETIME = timedelta(hours=3)
 PLAYLIST_MIME_TYPE = "application/vnd.apple.mpegurl"
 # the frontend only opens its HLS player for this type
@@ -65,10 +66,15 @@ class Playback:
 
 async def async_get_media_source(hass: HomeAssistant) -> VivintMediaSource:
     """Set up the Vivint media source."""
+    _register_view(hass)
+    return VivintMediaSource(hass)
+
+
+def _register_view(hass: HomeAssistant) -> None:
+    """Register the view that serves playbacks, once."""
     if not hass.data.get(DATA_VIEW_REGISTERED):
         hass.http.register_view(VivintDvrView())
         hass.data[DATA_VIEW_REGISTERED] = True
-    return VivintMediaSource(hass)
 
 
 def _find_dvr(
@@ -120,6 +126,92 @@ def _day_window(day: date) -> tuple[datetime, datetime]:
     start = datetime.combine(day, time.min, tzinfo=dt_util.get_default_time_zone())
     end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=start.tzinfo)
     return dt_util.as_utc(start), dt_util.as_utc(end)
+
+
+async def async_segments_between(
+    hass: HomeAssistant,
+    dvr: SpaceMonkeyDvr,
+    entry_id: str,
+    panel_id: str,
+    camera_id: int,
+    start: datetime,
+    end: datetime,
+) -> list[tuple[DvrRecording, list[DvrSegment]]]:
+    """Return the segments of each recording that fall within the time span.
+
+    Retries once with the current DVR if a refresh replaced the one being asked.
+    Raises `SpaceMonkeyError` if the DVR can't answer.
+    """
+    for attempt in (1, 2):
+        try:
+            return await _segments_between(dvr, camera_id, start, end)
+        except SpaceMonkeyError:
+            # a refresh that replaces the DVR disconnects the one being asked
+            current = _find_dvr(hass, entry_id, panel_id)
+            if attempt == 1 and current is not None and current is not dvr:
+                dvr = current
+                continue
+            raise
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+async def _segments_between(
+    dvr: SpaceMonkeyDvr, camera_id: int, start: datetime, end: datetime
+) -> list[tuple[DvrRecording, list[DvrSegment]]]:
+    """Return the segments of each recording that fall within the time span."""
+    parts = []
+    for recording in await dvr.get_recordings(camera_id):
+        if not _overlaps(recording.start, recording.end, start, end):
+            continue
+        playlist = await dvr.get_playlist(camera_id, recording.id)
+        segments = [
+            segment
+            for segment in parse_playlist(playlist, recording)
+            if _overlaps(segment.start, segment.end, start, end)
+        ]
+        if segments:
+            parts.append((recording, segments))
+    return parts
+
+
+def create_playback(
+    hass: HomeAssistant,
+    entry_id: str,
+    panel_id: str,
+    camera_id: int,
+    parts: list[tuple[DvrRecording, list[DvrSegment]]],
+) -> tuple[str, Playback]:
+    """Store a playback of the segments and return its token.
+
+    The token grants access to the playlist and its segments until it expires.
+    """
+    # the action can hand out playbacks without the media source having been set up
+    _register_view(hass)
+    playbacks: dict[str, Playback] = hass.data.setdefault(DATA_PLAYBACKS, {})
+    now = dt_util.utcnow()
+    for token in [t for t, p in playbacks.items() if p.expires < now]:
+        del playbacks[token]
+
+    token = secrets.token_urlsafe(24)
+    playbacks[token] = playback = Playback(
+        entry_id=entry_id,
+        panel_id=panel_id,
+        camera_id=camera_id,
+        playlist=build_playlist(parts),
+        segments={
+            recording.id: range(segments[0].number, segments[-1].number + 1)
+            for recording, segments in parts
+        },
+        expires=now + PLAYBACK_LIFETIME,
+    )
+    return token, playback
+
+
+def segment_path(token: str, recording: DvrRecording, segment: DvrSegment) -> str:
+    """Return the URL path of a segment of a playback."""
+    return SEGMENT_URL.format(
+        token=token, recording=recording.id, number=segment.number
+    )
 
 
 class VivintMediaSource(MediaSource):
@@ -304,17 +396,12 @@ class VivintMediaSource(MediaSource):
             raise Unresolvable(f"Unknown media identifier: {item.identifier}") from err
 
         end = start + timedelta(hours=1)
-        for attempt in (1, 2):
-            try:
-                parts = await self._segments_between(dvr, camera_id, start, end)
-            except SpaceMonkeyError as err:
-                # a refresh that replaces the DVR disconnects the one being asked
-                current = _find_dvr(self.hass, entry_id, panel_id)
-                if attempt == 1 and current is not None and current is not dvr:
-                    dvr = current
-                    continue
-                raise Unresolvable(str(err)) from err
-            break
+        try:
+            parts = await async_segments_between(
+                self.hass, dvr, entry_id, panel_id, camera_id, start, end
+            )
+        except SpaceMonkeyError as err:
+            raise Unresolvable(str(err)) from err
         if not parts:
             raise Unresolvable("There is no footage in that hour")
         # the entry may have unloaded while the DVR was answering, and a token stored
@@ -322,43 +409,8 @@ class VivintMediaSource(MediaSource):
         if _find_dvr(self.hass, entry_id, panel_id) is None:
             raise Unresolvable("The Vivint integration was unloaded")
 
-        playbacks: dict[str, Playback] = self.hass.data.setdefault(DATA_PLAYBACKS, {})
-        now = dt_util.utcnow()
-        for token in [t for t, p in playbacks.items() if p.expires < now]:
-            del playbacks[token]
-
-        token = secrets.token_urlsafe(24)
-        playbacks[token] = Playback(
-            entry_id=entry_id,
-            panel_id=panel_id,
-            camera_id=camera_id,
-            playlist=build_playlist(parts),
-            segments={
-                recording.id: range(segments[0].number, segments[-1].number + 1)
-                for recording, segments in parts
-            },
-            expires=now + PLAYBACK_LIFETIME,
-        )
+        token, _ = create_playback(self.hass, entry_id, panel_id, camera_id, parts)
         return PlayMedia(PLAYBACK_URL.format(token=token), PLAY_MEDIA_MIME_TYPE)
-
-    @staticmethod
-    async def _segments_between(
-        dvr: SpaceMonkeyDvr, camera_id: int, start: datetime, end: datetime
-    ) -> list[tuple[DvrRecording, list[DvrSegment]]]:
-        """Return the segments of each recording that fall within the time span."""
-        parts = []
-        for recording in await dvr.get_recordings(camera_id):
-            if not _overlaps(recording.start, recording.end, start, end):
-                continue
-            playlist = await dvr.get_playlist(camera_id, recording.id)
-            segments = [
-                segment
-                for segment in parse_playlist(playlist, recording)
-                if _overlaps(segment.start, segment.end, start, end)
-            ]
-            if segments:
-                parts.append((recording, segments))
-        return parts
 
 
 class VivintDvrView(HomeAssistantView):
