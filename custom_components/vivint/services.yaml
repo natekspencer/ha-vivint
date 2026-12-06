@@ -1,0 +1,16 @@
+get_recording:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: vivint
+          domain: camera
+    start:
+      required: true
+      selector:
+        datetime:
+    end:
+      required: true
+      selector:
+        datetime:

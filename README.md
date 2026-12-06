@@ -91,6 +91,19 @@ If your system has a Vivint DVR (Smart Drive), its continuous recordings appear 
 - Recordings are streamed from the DVR on your local network, so Home Assistant must be able to reach it.
 - Only recordings stored on the DVR are shown. Event clips that Vivint stores in the cloud are not included.
 
+To use recordings in automations and scripts, the **Vivint: Get recording** action (`vivint.get_recording`) returns the DVR segments a camera recorded between two times, up to 24 hours apart. Each segment has its start and end time and a URL that tools like ffmpeg can read without signing in, until the time given in `expires` (about 3 hours). The response also has a `playlist` URL covering all of them.
+
+```yaml
+action: vivint.get_recording
+data:
+  entity_id: camera.driveway
+  start: "2026-12-06 12:00:00"
+  end: "2026-12-06 13:00:00"
+response_variable: recording
+```
+
+Times without a time zone are taken as Home Assistant's time zone. The URLs use Home Assistant's internal URL, never its external one. They need no sign-in until they expire, though, so anyone who has one can also use it through any other address your Home Assistant is reachable at: keep them private.
+
 ---
 
 <!-- BEGIN AUTO-GENERATED FOOTER -->

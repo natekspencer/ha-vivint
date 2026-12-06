@@ -95,5 +95,45 @@
         }
       }
     }
+  },
+  "services": {
+    "get_recording": {
+      "name": "Get recording",
+      "description": "Gets the footage a camera recorded on the Vivint DVR between two times, as a list of segments with their start times and links that work without signing in, for a few hours.",
+      "fields": {
+        "entity_id": {
+          "name": "Camera",
+          "description": "The Vivint camera whose recording to get."
+        },
+        "start": {
+          "name": "Start",
+          "description": "Start of the footage. A time without a time zone is taken as local time."
+        },
+        "end": {
+          "name": "End",
+          "description": "End of the footage, at most 24 hours after the start."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "end_before_start": {
+      "message": "The end must be after the start."
+    },
+    "span_too_long": {
+      "message": "At most {hours} hours of footage can be requested at once."
+    },
+    "not_a_vivint_camera": {
+      "message": "{entity_id} is not a Vivint camera."
+    },
+    "not_loaded": {
+      "message": "The Vivint integration is not loaded."
+    },
+    "no_dvr": {
+      "message": "The Vivint system of {entity_id} has no DVR."
+    },
+    "dvr_error": {
+      "message": "The Vivint DVR could not be reached: {error}"
+    }
   }
 }
