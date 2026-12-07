@@ -21,10 +21,9 @@ from homeassistant.helpers.event import async_call_later
 
 from . import VivintConfigEntry
 from .const import (
-    CONF_HD_STREAM,
+    CAMERA_SD_UNIQUE_ID_SUFFIX,
     CONF_RTSP_STREAM,
     CONF_RTSP_URL_LOGGING,
-    DEFAULT_HD_STREAM,
     DEFAULT_RTSP_STREAM,
     DEFAULT_RTSP_URL_LOGGING,
     RTSP_STREAM_DIRECT,
@@ -56,7 +55,6 @@ async def async_setup_entry(
     entities = []
     hub: VivintHub = entry.runtime_data
 
-    hd_stream = entry.options.get(CONF_HD_STREAM, DEFAULT_HD_STREAM)
     rtsp_stream = RTSP_STREAM_URL_TYPE_MAP.get(
         entry.options.get(CONF_RTSP_STREAM, DEFAULT_RTSP_STREAM)
     )
@@ -71,13 +69,16 @@ async def async_setup_entry(
                     if rtsp_url_logging:
                         await log_rtsp_urls(device)
 
-                    entities.append(
+                    # The SD stream is disabled by default, so it's only opened
+                    # for those who enable it
+                    entities.extend(
                         VivintCameraEntity(
                             device=device,
                             hub=hub,
                             hd_stream=hd_stream,
                             rtsp_stream=rtsp_stream,
                         )
+                        for hd_stream in (True, False)
                     )
 
     if not entities:
@@ -111,7 +112,7 @@ class VivintCameraEntity(VivintEntity, Camera):
         self,
         device: VivintCamera,
         hub: VivintHub,
-        hd_stream: bool = DEFAULT_HD_STREAM,
+        hd_stream: bool = True,
         rtsp_stream: RtspUrlType = RtspUrlType.LOCAL,
     ) -> None:
         """Initialize a Vivint camera."""
@@ -124,6 +125,7 @@ class VivintCameraEntity(VivintEntity, Camera):
 
         self.__hd_stream = hd_stream
         self.__rtsp_stream = rtsp_stream
+        self._attr_entity_registry_enabled_default = hd_stream
         self.__last_image = None
         self.__was_online = device.is_online
         # Set when Vivint reports the camera offline but its stream still plays
@@ -137,7 +139,13 @@ class VivintCameraEntity(VivintEntity, Camera):
     @property
     def unique_id(self) -> str:
         """Return a unique ID."""
-        return f"{self.device.alarm_panel.id}-{self.device.id}"
+        unique_id = f"{self.device.alarm_panel.id}-{self.device.id}"
+        return unique_id if self.__hd_stream else unique_id + CAMERA_SD_UNIQUE_ID_SUFFIX
+
+    @property
+    def name(self) -> str:
+        """Return the name of the camera, marking the SD stream."""
+        return self.device.name if self.__hd_stream else f"{self.device.name} SD"
 
     @property
     def available(self) -> bool:

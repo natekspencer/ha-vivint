@@ -43,7 +43,7 @@ EXPECTED_UNIQUE_IDS = {
         "1-70-online",
     },
     Platform.BUTTON: {"1-reboot", "1-70-reboot"},
-    Platform.CAMERA: {"1-70"},
+    Platform.CAMERA: {"1-70", "1-70-sd"},
     Platform.CLIMATE: {"1-60"},
     Platform.COVER: {"1-40"},
     Platform.EVENT: {"1-70-doorbell", "1-70-motion"},
@@ -70,7 +70,7 @@ def test_all_platforms_covered() -> None:
 async def test_entities_created(
     hass: HomeAssistant, mock_api: MagicMock, platform: Platform
 ) -> None:
-    """Test a platform creates its entities and they have a state."""
+    """Test a platform creates its entities and the enabled ones have a state."""
     entry = await setup_integration(hass, [platform])
 
     entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
@@ -78,7 +78,8 @@ async def test_entities_created(
     assert {entity.unique_id for entity in entities} == EXPECTED_UNIQUE_IDS[platform]
     for entity in entities:
         assert entity.domain == platform
-        assert hass.states.get(entity.entity_id) is not None, entity.entity_id
+        if not entity.disabled:
+            assert hass.states.get(entity.entity_id) is not None, entity.entity_id
 
 
 @pytest.mark.xfail(

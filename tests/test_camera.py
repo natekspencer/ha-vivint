@@ -381,3 +381,37 @@ async def test_stream_not_restarted_when_back_online_without_preload(
         await hass.async_block_till_done(wait_background_tasks=True)
 
     create.assert_not_called()
+
+
+async def test_hd_and_sd_entities(hass: HomeAssistant, mock_api: MagicMock) -> None:
+    """Test each camera has an HD entity and an SD entity that's disabled."""
+    entry = await setup_integration(hass, [Platform.CAMERA])
+    registry = er.async_get(hass)
+
+    hd = registry.async_get(
+        registry.async_get_entity_id(Platform.CAMERA, "vivint", "1-70")
+    )
+    sd = registry.async_get(
+        registry.async_get_entity_id(Platform.CAMERA, "vivint", "1-70-sd")
+    )
+    assert hd and sd
+    assert hd.entity_id == "camera.doorbell"
+    assert hd.disabled_by is None
+    assert sd.entity_id == "camera.doorbell_sd"
+    assert sd.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert hass.states.get("camera.doorbell_sd") is None
+
+    registry.async_update_entity(sd.entity_id, disabled_by=None)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert hass.states.get("camera.doorbell").name == "Doorbell"
+    assert hass.states.get("camera.doorbell_sd").name == "Doorbell SD"
+    cameras = {
+        entity_id: hass.data[DATA_COMPONENT].get_entity(entity_id)
+        for entity_id in ("camera.doorbell", "camera.doorbell_sd")
+    }
+    hd_source = await cameras["camera.doorbell"].stream_source()
+    sd_source = await cameras["camera.doorbell_sd"].stream_source()
+    assert hd_source and hd_source.endswith("/Video-70")
+    assert sd_source and sd_source.endswith("/Video-70_SD")

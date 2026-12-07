@@ -18,9 +18,12 @@ RTSP_STREAM_TYPES = {
 CONF_MFA = "code"
 CONF_REFRESH_TOKEN = "refresh_token"
 CONF_DISARM_CODE = "disarm_code"
+# Replaced by an SD camera entity next to the HD one; only read to migrate entries
 CONF_HD_STREAM = "hd_stream"
 CONF_RTSP_STREAM = "rtsp_stream"
 CONF_RTSP_URL_LOGGING = "rtsp_url_logging"
-DEFAULT_HD_STREAM = True
 DEFAULT_RTSP_STREAM = RTSP_STREAM_DIRECT
 DEFAULT_RTSP_URL_LOGGING = False
+
+# Added to a camera's unique id for the entity that streams it in SD
+CAMERA_SD_UNIQUE_ID_SUFFIX = "-sd"
