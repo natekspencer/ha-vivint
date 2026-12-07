@@ -30,7 +30,7 @@ from homeassistant.const import (
     EVENT_HOMEASSISTANT_STOP,
 )
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from . import (
     PASSWORD,
@@ -188,7 +188,7 @@ async def test_migrates_rtsp_stream_option(
     await hass.async_block_till_done()
 
     assert entry.state is ConfigEntryState.LOADED
-    assert entry.minor_version == 4
+    assert entry.minor_version == 5
     assert entry.options[CONF_RTSP_STREAM] == "internal"
 
 
@@ -222,9 +222,67 @@ async def test_migration_removes_the_password(
     await hass.async_block_till_done()
 
     assert entry.state is ConfigEntryState.LOADED
-    assert entry.minor_version == 4
+    assert entry.minor_version == 5
     assert entry.data == {CONF_USERNAME: USERNAME, CONF_REFRESH_TOKEN: REFRESH_TOKEN}
     mock_api.connect.assert_awaited_once_with(None)
+
+
+def _register_camera(hass: HomeAssistant, entry: MockConfigEntry) -> str:
+    """Register the camera entity as an earlier version of the integration did."""
+    return (
+        er.async_get(hass)
+        .async_get_or_create(
+            "camera",
+            DOMAIN,
+            "1-70",
+            config_entry=entry,
+            suggested_object_id="doorbell",
+            original_name="Doorbell",
+        )
+        .entity_id
+    )
+
+
+async def test_migration_keeps_hd_cameras(
+    hass: HomeAssistant, mock_api: MagicMock
+) -> None:
+    """Test cameras that streamed in HD keep their entity, with SD added disabled."""
+    entry = create_entry(hass, minor_version=4, options={CONF_HD_STREAM: True})
+    entity_id = _register_camera(hass, entry)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    registry = er.async_get(hass)
+    assert entry.minor_version == 5
+    assert CONF_HD_STREAM not in entry.options
+    assert registry.async_get_entity_id("camera", DOMAIN, "1-70") == entity_id
+    sd = registry.async_get(registry.async_get_entity_id("camera", DOMAIN, "1-70-sd"))
+    assert sd and sd.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert hass.states.get(entity_id).name == "Doorbell"
+
+
+async def test_migration_keeps_sd_cameras_on_sd(
+    hass: HomeAssistant, mock_api: MagicMock
+) -> None:
+    """Test cameras that streamed in SD keep their entity id on the SD stream."""
+    entry = create_entry(hass, minor_version=4, options={CONF_HD_STREAM: False})
+    entity_id = _register_camera(hass, entry)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    registry = er.async_get(hass)
+    assert entry.minor_version == 5
+    assert CONF_HD_STREAM not in entry.options
+    assert registry.async_get_entity_id("camera", DOMAIN, "1-70-sd") == entity_id
+    hd = registry.async_get(registry.async_get_entity_id("camera", DOMAIN, "1-70"))
+    assert hd
+    assert hd.entity_id == "camera.doorbell_hd"
+    assert hd.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert hd.device_id == registry.async_get(entity_id).device_id
+    assert hass.states.get(entity_id).name == "Doorbell SD"
+    assert hass.states.get(hd.entity_id) is None
 
 
 async def test_new_refresh_token_is_saved_without_reloading(
@@ -247,7 +305,9 @@ async def test_new_options_reload(hass: HomeAssistant, mock_api: MagicMock) -> N
     """Test changing the options reloads the integration."""
     entry = await setup_integration(hass)
 
-    hass.config_entries.async_update_entry(entry, options={CONF_HD_STREAM: False})
+    hass.config_entries.async_update_entry(
+        entry, options={CONF_RTSP_STREAM: "external"}
+    )
     await hass.async_block_till_done()
 
     assert mock_api.connect.await_count == 2

@@ -26,11 +26,17 @@ from homeassistant.const import (
 )
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
-from homeassistant.helpers import config_validation as cv, device_registry
+from homeassistant.helpers import (
+    config_validation as cv,
+    device_registry,
+    entity_registry as er,
+)
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.typing import ConfigType
 
 from .const import (
+    CAMERA_SD_UNIQUE_ID_SUFFIX,
+    CONF_HD_STREAM,
     CONF_REFRESH_TOKEN,
     CONF_RTSP_STREAM,
     DATA_PLAYBACKS,
@@ -259,6 +265,14 @@ async def async_migrate_entry(hass: HomeAssistant, entry: VivintConfigEntry) -> 
             data = {k: v for k, v in entry.data.items() if k != CONF_PASSWORD}
             hass.config_entries.async_update_entry(entry, minor_version=4, data=data)
 
+        if entry.minor_version < 5:
+            options = {**entry.options}
+            if not options.pop(CONF_HD_STREAM, True):
+                _migrate_sd_cameras(hass, entry)
+            hass.config_entries.async_update_entry(
+                entry, minor_version=5, options=options
+            )
+
     _LOGGER.debug(
         "Migration to version %s.%s successful",
         entry.version,
@@ -266,3 +280,37 @@ async def async_migrate_entry(hass: HomeAssistant, entry: VivintConfigEntry) -> 
     )
 
     return True
+
+
+def _migrate_sd_cameras(hass: HomeAssistant, entry: VivintConfigEntry) -> None:
+    """Keep the camera entities of an entry that streamed in SD on the SD stream.
+
+    Each camera now has an HD and an SD entity. The existing entities become the SD
+    ones, so their entity ids and automations keep working, and the new HD ones are
+    added disabled, as the SD ones are for everyone else.
+    """
+    registry = er.async_get(hass)
+    for registry_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
+        unique_id = registry_entry.unique_id
+        if (
+            registry_entry.domain != "camera"
+            or registry_entry.platform != DOMAIN
+            or unique_id.endswith(CAMERA_SD_UNIQUE_ID_SUFFIX)
+        ):
+            continue
+        sd_unique_id = unique_id + CAMERA_SD_UNIQUE_ID_SUFFIX
+        if registry.async_get_entity_id("camera", DOMAIN, sd_unique_id):
+            continue
+        registry.async_update_entity(
+            registry_entry.entity_id, new_unique_id=sd_unique_id
+        )
+        name = registry_entry.original_name or registry_entry.entity_id.split(".")[1]
+        registry.async_get_or_create(
+            "camera",
+            DOMAIN,
+            unique_id,
+            config_entry=entry,
+            device_id=registry_entry.device_id,
+            disabled_by=er.RegistryEntryDisabler.INTEGRATION,
+            suggested_object_id=f"{name} HD",
+        )

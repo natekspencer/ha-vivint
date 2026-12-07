@@ -16,7 +16,6 @@ from vivintpy.exceptions import (
 
 from custom_components.vivint.const import (
     CONF_DISARM_CODE,
-    CONF_HD_STREAM,
     CONF_MFA,
     CONF_REFRESH_TOKEN,
     CONF_RTSP_STREAM,
@@ -290,7 +289,6 @@ async def test_options_flow(
     hub = init_integration.runtime_data
     options = {
         CONF_DISARM_CODE: "1234",
-        CONF_HD_STREAM: False,
         CONF_RTSP_STREAM: RTSP_STREAM_EXTERNAL,
         CONF_RTSP_URL_LOGGING: False,
     }

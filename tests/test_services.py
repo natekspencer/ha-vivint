@@ -144,6 +144,32 @@ async def test_get_recording_takes_times_without_a_zone_as_local(
     ]
 
 
+async def test_get_recording_of_the_sd_camera(
+    hass: HomeAssistant, camera_entity: str
+) -> None:
+    """Test the camera's SD entity gets the same recording as its HD one."""
+    registry = er.async_get(hass)
+    sd_entity = registry.async_get_or_create(
+        "camera",
+        DOMAIN,
+        f"{PANEL_ID}-{CAMERA_ID}-sd",
+        config_entry=hass.config_entries.async_get_entry(
+            registry.async_get(camera_entity).config_entry_id
+        ),
+    ).entity_id
+    span = {
+        "start": HOUR_START.isoformat(),
+        "end": (HOUR_START + timedelta(minutes=1)).isoformat(),
+    }
+
+    sd = await _get_recording(hass, entity_id=sd_entity, **span)
+    hd = await _get_recording(hass, entity_id=camera_entity, **span)
+
+    assert sd["segments"]
+    # each call has its own links, so only the segments' times are compared
+    assert [s["start"] for s in sd["segments"]] == [s["start"] for s in hd["segments"]]
+
+
 async def test_get_recording_includes_segments_overlapping_the_edges(
     hass: HomeAssistant, camera_entity: str
 ) -> None:

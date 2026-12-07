@@ -76,13 +76,18 @@ Alternatively:
 
 ## ⚙️ Options
 
-After this integration is set up, you can configure a couple of options relating to the camera streams:
+After this integration is set up, you can choose where camera streams come from:
 
-- **HD Stream** - indicates whether to stream the camera in high definition or not, defaults to `True`
 - **RTSP Stream** - which RTSP stream source to use, defaults to `Direct`. Can be one of:
   - _Direct_ - falls back to the internal RTSP stream if direct access is unavailable
   - _Internal_ - use this if, for some reason, you have a camera that doesn't seem to stream despite the Vivint API indicating direct access is available for it
   - _External_ - use this option if your Vivint system and Home Assistant installation are on separate networks without access to each other
+
+## 📹 Camera streams
+
+Each camera has two camera entities: one that streams in HD, such as `camera.driveway`, and one that streams in SD, such as `camera.driveway_sd`. The SD entity is disabled by default. Enable it for previews, dashboards or slow connections. Only streams that are in use are opened, but each one that is open is another connection to your camera.
+
+If you set up the integration before this, and had turned off the old **HD Stream** option, your existing camera entities now stream in SD as before, and the HD entities are added disabled instead.
 
 ## 🎞️ Recordings
 

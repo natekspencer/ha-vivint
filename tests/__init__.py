@@ -35,7 +35,7 @@ def create_entry(
             "unique_id": DOMAIN,
             "title": USERNAME,
             "version": 1,
-            "minor_version": 4,
+            "minor_version": 5,
             "data": {CONF_USERNAME: USERNAME, CONF_REFRESH_TOKEN: REFRESH_TOKEN},
             **kwargs,
         }

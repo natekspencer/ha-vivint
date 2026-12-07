@@ -28,7 +28,7 @@ from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
+from .const import CAMERA_SD_UNIQUE_ID_SUFFIX, DOMAIN
 from .media_source import (
     PLAYBACK_URL,
     _find_dvr,
@@ -123,8 +123,9 @@ async def _async_get_recording(call: ServiceCall) -> ServiceResponse:
             translation_domain=DOMAIN, translation_key="not_loaded"
         )
 
-    # Camera entities are identified by "<panel id>-<device id>"; the device id is
-    # also the camera's id on the DVR
+    # Camera entities are identified by "<panel id>-<device id>", with a suffix for
+    # the SD stream; the device id is also the camera's id on the DVR
+    unique_id = registry_entry.unique_id.removesuffix(CAMERA_SD_UNIQUE_ID_SUFFIX)
     for system in entry.runtime_data.account.systems:
         camera = next(
             (
@@ -132,7 +133,7 @@ async def _async_get_recording(call: ServiceCall) -> ServiceResponse:
                 for panel in system.alarm_panels
                 for device in panel.devices
                 if isinstance(device, VivintCamera)
-                and f"{panel.id}-{device.id}" == registry_entry.unique_id
+                and f"{panel.id}-{device.id}" == unique_id
             ),
             None,
         )
