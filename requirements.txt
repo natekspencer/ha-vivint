@@ -2,7 +2,7 @@
 homeassistant>=2026.8
 
 # Integration
-vivintpy>=2026.7.1
+vivintpy>=2026.8.0
 
 # Development
 colorlog>=6.12.0

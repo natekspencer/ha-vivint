@@ -78,10 +78,12 @@ Alternatively:
 
 After this integration is set up, you can choose where camera streams come from:
 
-- **RTSP Stream** - which RTSP stream source to use, defaults to `Direct`. Can be one of:
-  - _Direct_ - falls back to the internal RTSP stream if direct access is unavailable
-  - _Internal_ - use this if, for some reason, you have a camera that doesn't seem to stream despite the Vivint API indicating direct access is available for it
-  - _External_ - use this option if your Vivint system and Home Assistant installation are on separate networks without access to each other
+- **RTSP Stream** - which RTSP stream source to use first, defaults to `Direct`. Can be one of:
+  - _Direct_ - straight from the camera on your network
+  - _Internal_ - through your Vivint panel on your network
+  - _External_ - through the Vivint cloud, for when your Vivint system and Home Assistant installation are on separate networks without access to each other
+
+  If a camera doesn't stream from the chosen source, it falls back to the next one in that order, and tries the chosen source again every hour. Some cameras report direct access but don't stream directly; they fall back to internal on their own.
 
 ## 📹 Camera streams
 

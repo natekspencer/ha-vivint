@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 from datetime import timedelta
+import shlex
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from freezegun.api import FrozenDateTimeFactory
@@ -12,6 +13,11 @@ import pytest
 from vivintpy.devices.camera import Camera as VivintCamera
 
 from custom_components.vivint.camera import VivintCameraEntity
+from custom_components.vivint.const import (
+    CONF_RTSP_STREAM,
+    RTSP_STREAM_DIRECT,
+    RTSP_STREAM_EXTERNAL,
+)
 from homeassistant.components.camera import DynamicStreamSettings
 from homeassistant.components.camera.const import DATA_CAMERA_PREFS, DATA_COMPONENT
 from homeassistant.components.stream import Stream
@@ -29,10 +35,16 @@ except ImportError:  # Home Assistant < 2026.11
 
 
 async def _setup_camera(
-    hass: HomeAssistant,
+    hass: HomeAssistant, rtsp_stream: str = RTSP_STREAM_EXTERNAL
 ) -> tuple[MockConfigEntry, VivintCameraEntity, VivintCamera]:
-    """Set up the camera platform and return the entry, entity and device."""
-    entry = await setup_integration(hass, [Platform.CAMERA])
+    """Set up the camera platform and return the entry, entity and device.
+
+    The external source is the default as it has no fallback, so only the tests
+    of falling back see more than one source.
+    """
+    entry = await setup_integration(
+        hass, [Platform.CAMERA], options={CONF_RTSP_STREAM: rtsp_stream}
+    )
     entity_id = er.async_get(hass).async_get_entity_id(
         Platform.CAMERA, "vivint", "1-70"
     )
@@ -415,3 +427,146 @@ async def test_hd_and_sd_entities(hass: HomeAssistant, mock_api: MagicMock) -> N
     sd_source = await cameras["camera.doorbell_sd"].stream_source()
     assert hd_source and hd_source.endswith("/Video-70")
     assert sd_source and sd_source.endswith("/Video-70_SD")
+
+
+# Where the test camera's internal and external streams are
+PANEL_STREAM = "192.168.1.2:8554"
+EXTERNAL_STREAM = "v.vivint.example"
+
+
+def _frames_from(*playing: str):
+    """Return a fake frame reader that only reads from the given streams."""
+
+    async def get_image(hass: HomeAssistant, input_source: str, **_) -> bytes | None:
+        return b"frame" if any(s in input_source for s in playing) else None
+
+    return get_image
+
+
+async def test_falls_back_to_a_source_that_plays(
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    mock_camera_frames: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test the stream uses the next source when the configured one doesn't play.
+
+    The test camera has no direct stream, so direct starts with the internal one.
+    """
+    mock_camera_frames.side_effect = _frames_from(EXTERNAL_STREAM)
+
+    _, camera, _ = await _setup_camera(hass, RTSP_STREAM_DIRECT)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert EXTERNAL_STREAM in await camera.stream_source()
+    assert "using the external source" in caplog.text
+    assert await camera.async_camera_image() == b"frame"
+
+
+async def test_falls_back_to_the_configured_source_when_none_plays(
+    hass: HomeAssistant, mock_api: MagicMock, mock_camera_frames: MagicMock
+) -> None:
+    """Test the configured source is kept when no source plays."""
+    _, camera, _ = await _setup_camera(hass, RTSP_STREAM_DIRECT)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert mock_camera_frames.await_count == 2
+    assert PANEL_STREAM in await camera.stream_source()
+
+
+async def test_configured_source_is_tried_again(
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    mock_camera_frames: MagicMock,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test the stream goes back to the configured source when it plays again."""
+    mock_camera_frames.side_effect = _frames_from(EXTERNAL_STREAM)
+    _, camera, _ = await _setup_camera(hass, RTSP_STREAM_DIRECT)
+    clock = _Clock(hass, freezer)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    camera.stream = stream = _mock_stream(preload=False)
+
+    mock_camera_frames.side_effect = _frames_from(PANEL_STREAM, EXTERNAL_STREAM)
+    await clock.advance(timedelta(minutes=59))
+    assert EXTERNAL_STREAM in await camera.stream_source()
+    await clock.advance(timedelta(minutes=1))
+
+    assert PANEL_STREAM in await camera.stream_source()
+    stream.update_source.assert_called_once()
+    assert PANEL_STREAM in stream.update_source.call_args.args[0]
+    assert "streams from the internal source again" in caplog.text
+
+
+async def test_stream_that_stops_playing_moves_to_a_source_that_plays(
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    mock_camera_frames: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test a stream that stops playing is moved, at most once a minute."""
+    _, camera, _ = await _setup_camera(hass, RTSP_STREAM_DIRECT)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    camera.stream = stream = _mock_stream(preload=False)
+    stream.available = False
+    mock_camera_frames.side_effect = _frames_from(EXTERNAL_STREAM)
+
+    # The sources were just checked when the camera was added
+    camera._handle_stream_update()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    stream.update_source.assert_not_called()
+
+    freezer.tick(timedelta(seconds=60))
+    camera._handle_stream_update()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    stream.update_source.assert_called_once()
+    assert EXTERNAL_STREAM in stream.update_source.call_args.args[0]
+
+
+async def test_failed_snapshot_checks_the_sources(
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    mock_camera_frames: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test a snapshot that can't be read checks the sources, at most once a minute."""
+    _, camera, _ = await _setup_camera(hass, RTSP_STREAM_DIRECT)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    freezer.tick(timedelta(seconds=60))
+    mock_camera_frames.reset_mock()
+
+    assert await camera.async_camera_image() is None
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert mock_camera_frames.await_count == 3  # the snapshot, then both sources
+
+    assert await camera.async_camera_image() is None
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert mock_camera_frames.await_count == 4
+
+
+async def test_frames_are_read_over_tcp(
+    hass: HomeAssistant, mock_api: MagicMock, mock_camera_frames: MagicMock
+) -> None:
+    """Test frames are read over TCP, since UDP doesn't get through NAT."""
+    mock_camera_frames.return_value = b"frame"
+    _, camera, _ = await _setup_camera(hass, RTSP_STREAM_DIRECT)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await camera.async_camera_image()
+
+    sources = [c.kwargs["input_source"] for c in mock_camera_frames.await_args_list]
+    assert len(sources) == 2  # the source check, then the snapshot
+    for source in sources:
+        assert shlex.split(source)[:3] == ["-rtsp_transport", "tcp", "-i"]
+    assert shlex.split(sources[-1])[3] == await camera.stream_source()
+
+
+async def test_only_source_is_not_checked(
+    hass: HomeAssistant, mock_api: MagicMock, mock_camera_frames: MagicMock
+) -> None:
+    """Test a camera with only one source doesn't read frames to choose one."""
+    await _setup_camera(hass, RTSP_STREAM_EXTERNAL)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    mock_camera_frames.assert_not_called()

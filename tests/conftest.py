@@ -197,6 +197,19 @@ def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
     """Enable custom integrations in all tests."""
 
 
+@pytest.fixture(autouse=True)
+def mock_camera_frames() -> Generator[MagicMock]:
+    """Read no frames from camera streams, instead of running ffmpeg.
+
+    Cameras read a frame to check which stream source plays. Tests that need
+    frames patch this again.
+    """
+    with patch(
+        "custom_components.vivint.camera.async_get_image", return_value=None
+    ) as get_image:
+        yield get_image
+
+
 @pytest.fixture
 def mock_pubnub() -> Generator[MagicMock]:
     """Mock the PubNub client used for realtime updates."""

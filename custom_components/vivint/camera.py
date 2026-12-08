@@ -6,6 +6,8 @@ from collections.abc import Coroutine
 from dataclasses import replace
 from datetime import datetime, timedelta
 import logging
+import shlex
+import time
 from typing import Any
 
 from vivintpy.devices.camera import Camera as VivintCamera, RtspUrlType
@@ -14,6 +16,7 @@ from vivintpy.entity import UPDATE
 from homeassistant.components.camera import Camera, CameraEntityFeature
 from homeassistant.components.camera.prefs import get_dynamic_camera_stream_settings
 from homeassistant.components.ffmpeg import async_get_image
+from homeassistant.components.stream import Stream
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, format_mac
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -34,6 +37,16 @@ from .hub import VivintEntity, VivintHub
 
 _LOGGER = logging.getLogger(__name__)
 
+
+def _ffmpeg_input(url: str) -> str:
+    """Return ffmpeg's input arguments for a stream URL.
+
+    ffmpeg reads RTSP over UDP by default, which doesn't get through NAT (Docker,
+    for one). Read it over TCP like the stream worker and go2rtc do.
+    """
+    return f"-rtsp_transport tcp -i {shlex.quote(url)}"
+
+
 RTSP_STREAM_URL_TYPE_MAP = {
     RTSP_STREAM_DIRECT: RtspUrlType.LOCAL,
     RTSP_STREAM_INTERNAL: RtspUrlType.PANEL,
@@ -44,6 +57,15 @@ RTSP_STREAM_URL_TYPE_MAP = {
 # after each failed try
 OFFLINE_RETRY_MIN = timedelta(minutes=5)
 OFFLINE_RETRY_MAX = timedelta(hours=24)
+
+SOURCE_NAMES = {source: name for name, source in RTSP_STREAM_URL_TYPE_MAP.items()}
+
+# The sources a stream falls back to, in order, when the chosen one doesn't play
+SOURCE_ORDER = (RtspUrlType.LOCAL, RtspUrlType.PANEL, RtspUrlType.EXTERNAL)
+# How often to try the chosen source again while a fallback is used
+SOURCE_RETRY = timedelta(hours=1)
+# The least time between checks of the sources after a failed snapshot or stream
+SOURCE_CHECK_INTERVAL = 60
 
 
 async def async_setup_entry(
@@ -56,7 +78,8 @@ async def async_setup_entry(
     hub: VivintHub = entry.runtime_data
 
     rtsp_stream = RTSP_STREAM_URL_TYPE_MAP.get(
-        entry.options.get(CONF_RTSP_STREAM, DEFAULT_RTSP_STREAM)
+        entry.options.get(CONF_RTSP_STREAM, DEFAULT_RTSP_STREAM),
+        RTSP_STREAM_URL_TYPE_MAP[DEFAULT_RTSP_STREAM],
     )
     rtsp_url_logging = entry.options.get(
         CONF_RTSP_URL_LOGGING, DEFAULT_RTSP_URL_LOGGING
@@ -126,7 +149,7 @@ class VivintCameraEntity(VivintEntity, Camera):
         self.__hd_stream = hd_stream
         self.__rtsp_stream = rtsp_stream
         self._attr_entity_registry_enabled_default = hd_stream
-        self.__last_image = None
+        self.__last_image: bytes | None = None
         self.__was_online = device.is_online
         # Set when Vivint reports the camera offline but its stream still plays
         self.__reachable_while_offline = False
@@ -135,6 +158,13 @@ class VivintCameraEntity(VivintEntity, Camera):
         # Bumped whenever the camera goes online or offline, or is removed, so
         # stream work started before that can't apply its stale result
         self.__online_generation = 0
+        # The source the stream is opened from: the configured one, or a fallback
+        # when that doesn't play
+        self.__source = rtsp_stream
+        self.__using_fallback = False
+        self.__checking_source = False
+        self.__last_source_check: float | None = None
+        self.__cancel_source_retry: CALLBACK_TYPE | None = None
 
     @property
     def unique_id(self) -> str:
@@ -162,7 +192,10 @@ class VivintCameraEntity(VivintEntity, Camera):
         await super().async_added_to_hass()
         self.async_on_remove(self.device.on(UPDATE, self._handle_online_change))
         self.async_on_remove(self._cancel_offline_retry)
-        if not self.__was_online:
+        self.async_on_remove(self._cancel_source_retry)
+        if self.__was_online:
+            self._create_task(self._async_check_source(force=True))
+        else:
             self._create_task(self._async_check_offline_camera())
 
     def _handle_online_change(self, _: dict) -> None:
@@ -176,13 +209,14 @@ class VivintCameraEntity(VivintEntity, Camera):
         if is_online:
             self.__reachable_while_offline = False
             self._create_task(self._async_start_preloaded_stream())
+            self._create_task(self._async_check_source(force=True))
         else:
             self._create_task(self._async_check_offline_camera())
 
     def _create_task(self, target: Coroutine[Any, Any, None]) -> None:
         """Run a task that is cancelled if the config entry unloads first."""
         self.hub.coordinator.config_entry.async_create_background_task(
-            self.hass, target, f"{self.entity_id} online change"
+            self.hass, target, f"{self.entity_id} stream check"
         )
 
     async def _async_check_offline_camera(self) -> None:
@@ -192,12 +226,7 @@ class VivintCameraEntity(VivintEntity, Camera):
         camera stays available if a frame can be read from it.
         """
         generation = self.__online_generation
-        image = None
-        try:
-            if url := await self._async_stream_url():
-                image = await async_get_image(hass=self.hass, input_source=url)
-        except Exception:
-            _LOGGER.debug("Could not check the stream of %s", self.name, exc_info=True)
+        image = await self._async_find_source()
         if generation != self.__online_generation:
             return  # The camera went online or offline while its stream was checked
         if image:
@@ -235,6 +264,123 @@ class VivintCameraEntity(VivintEntity, Camera):
         if self.__cancel_offline_retry:
             self.__cancel_offline_retry()
             self.__cancel_offline_retry = None
+
+    async def _async_check_source(self, force: bool = False) -> None:
+        """Move the stream to the first source that plays, if it can choose one.
+
+        The configured source is tried first, then the ones after it. Unless forced,
+        sources are checked at most once every SOURCE_CHECK_INTERVAL seconds.
+        """
+        now = time.monotonic()
+        if (
+            self.__checking_source
+            or not self.device.is_online
+            or (
+                not force
+                and self.__last_source_check is not None
+                and now - self.__last_source_check < SOURCE_CHECK_INTERVAL
+            )
+        ):
+            return
+        self.__checking_source = True
+        try:
+            urls = await self._async_source_urls()
+            if len(urls) > 1:  # with only one source there's nothing to choose
+                self.__last_source_check = now
+                await self._async_find_source(urls)
+        except Exception:
+            _LOGGER.debug(
+                "Could not check the stream sources of %s", self.name, exc_info=True
+            )
+        finally:
+            self.__checking_source = False
+
+    async def _async_find_source(
+        self, urls: list[tuple[RtspUrlType, str]] | None = None
+    ) -> bytes | None:
+        """Use the first source a frame can be read from, and return that frame."""
+        generation = self.__online_generation
+        if urls is None:
+            urls = await self._async_source_urls()
+        for source, url in urls:
+            image = await self._async_get_image(url)
+            if generation != self.__online_generation:
+                return None  # Stale: the camera went online or offline, or is removed
+            if image:
+                self.__last_image = image
+                self._use_source(source, url, preferred=urls[0][0])
+                return image
+            _LOGGER.debug(
+                "%s doesn't stream from the %s source", self.name, SOURCE_NAMES[source]
+            )
+        return None
+
+    async def _async_get_image(self, url: str) -> bytes | None:
+        """Return a frame from a stream URL, or None if it doesn't play."""
+        try:
+            return await async_get_image(
+                hass=self.hass, input_source=_ffmpeg_input(url)
+            )
+        except Exception:
+            _LOGGER.debug("Could not read a frame from %s", self.name, exc_info=True)
+            return None
+
+    @callback
+    def _use_source(
+        self, source: RtspUrlType, url: str, preferred: RtspUrlType
+    ) -> None:
+        """Stream from a source, trying the preferred one again later if it's not."""
+        self._cancel_source_retry()
+        if source != preferred:
+            self.__cancel_source_retry = async_call_later(
+                self.hass, SOURCE_RETRY, self._retry_source
+            )
+        if source == self.__source:
+            return
+        if source == preferred:
+            if self.__using_fallback:
+                _LOGGER.info(
+                    "%s streams from the %s source again",
+                    self.name,
+                    SOURCE_NAMES[source],
+                )
+        else:
+            _LOGGER.info(
+                "%s doesn't stream from the %s source, using the %s source",
+                self.name,
+                SOURCE_NAMES[preferred],
+                SOURCE_NAMES[source],
+            )
+        self.__source = source
+        self.__using_fallback = source != preferred
+        if stream := self.stream:
+            stream.update_source(url)
+
+    @callback
+    def _retry_source(self, _: datetime) -> None:
+        """Try the preferred source again."""
+        self.__cancel_source_retry = None
+        self._create_task(self._async_check_source(force=True))
+
+    @callback
+    def _cancel_source_retry(self) -> None:
+        """Cancel the next try of the preferred source, if any."""
+        if self.__cancel_source_retry:
+            self.__cancel_source_retry()
+            self.__cancel_source_retry = None
+
+    async def async_create_stream(self) -> Stream | None:
+        """Create the stream, checking the sources if it stops playing."""
+        if stream := await super().async_create_stream():
+            stream.set_update_callback(self._handle_stream_update)
+        return stream
+
+    @callback
+    def _handle_stream_update(self) -> None:
+        """Update the state, and check the sources if the stream doesn't play."""
+        self.async_write_ha_state()
+        if (stream := self.stream) and not stream.available:
+            self._create_task(self._async_check_source())
 
     async def _async_start_preloaded_stream(self) -> None:
         """Start the stream if the user preloads it and it isn't running.
@@ -276,11 +422,24 @@ class VivintCameraEntity(VivintEntity, Camera):
 
     async def _async_stream_url(self) -> str | None:
         """Return the stream URL, whether or not the camera is reported online."""
+        urls = await self._async_source_urls()
+        return next(
+            (url for source, url in urls if source == self.__source),
+            urls[0][1] if urls else None,
+        )
+
+    async def _async_source_urls(self) -> list[tuple[RtspUrlType, str]]:
+        """Return the URLs of the configured source and its fallbacks, in order."""
         await self.device.alarm_panel.get_panel_credentials()
-        url = self.device.get_rtsp_access_url(self.__rtsp_stream, self.__hd_stream)
-        if not url and self.__rtsp_stream == RtspUrlType.LOCAL:
-            url = self.device.get_rtsp_access_url(RtspUrlType.PANEL, self.__hd_stream)
-        return url
+        urls = []
+        for source in SOURCE_ORDER[SOURCE_ORDER.index(self.__rtsp_stream) :]:
+            try:
+                url = self.device.get_rtsp_access_url(source, self.__hd_stream)
+            except (KeyError, IndexError):
+                url = None  # The camera doesn't have this source
+            if url:
+                urls.append((source, url))
+        return urls
 
     async def async_will_remove_from_hass(self) -> None:
         """Stop the stream worker when the entity is removed.
@@ -298,15 +457,19 @@ class VivintCameraEntity(VivintEntity, Camera):
         """Return a frame from the camera stream."""
         if not (source := await self.stream_source()):
             return self.__last_image
+        image = None
         try:
-            if image := await async_get_image(
+            image = await async_get_image(
                 hass=self.hass,
-                input_source=source,
+                input_source=_ffmpeg_input(source),
                 width=width,
                 height=height,
-            ):
-                self.__last_image = image
+            )
         except:  # pylint:disable=bare-except  # noqa: E722
             _LOGGER.debug("Could not retrieve latest image for %s", self.name)
+        if image:
+            self.__last_image = image
+        else:
+            self._create_task(self._async_check_source())
 
         return self.__last_image
