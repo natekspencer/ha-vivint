@@ -56,6 +56,7 @@ async def _setup_camera(
 def _mock_stream(preload: bool) -> MagicMock:
     """Return a mock stream that records the preload setting when stopped."""
     stream = MagicMock(spec=Stream)
+    stream.source = None  # Set on Stream instances, so not in the spec
     stream.dynamic_stream_settings = DynamicStreamSettings(preload_stream=preload)
     stream.preload_when_stopped = []
 
@@ -673,3 +674,29 @@ async def test_open_stream_moves_when_its_source_is_gone(
     assert EXTERNAL_STREAM in url
     stream.update_source.assert_called_once_with(url)
     assert hass.states.get(camera.entity_id).attributes["stream_source"] == "external"
+
+
+async def test_open_stream_moves_when_its_url_changes(
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    mock_camera_frames: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test an open stream moves when its source's URL changes."""
+    mock_camera_frames.side_effect = _frames_from(PANEL_STREAM)
+    _, camera, device = await _setup_camera(hass, mock_api, internal=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    camera.stream = stream = _mock_stream(preload=False)
+    stream.source = await camera.stream_source()
+    stream.available = False
+
+    # The panel moved to another address
+    device.data["ciu"] = ["rtsp://192.168.1.9:8554/Video-70"]
+    mock_camera_frames.side_effect = _frames_from("192.168.1.9:8554")
+    freezer.tick(timedelta(seconds=60))
+    camera._handle_stream_update()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    stream.update_source.assert_called_once()
+    assert "192.168.1.9:8554" in stream.update_source.call_args.args[0]
+    assert hass.states.get(camera.entity_id).attributes["stream_source"] == "internal"

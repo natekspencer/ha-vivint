@@ -326,6 +326,9 @@ class VivintCameraEntity(VivintEntity, Camera):
     def _use_source(self, source: RtspUrlType, url: str, first: RtspUrlType) -> None:
         """Stream from a source, moving the stream if it's open."""
         if source == self.__source:
+            # The source's URL can change, as when the panel's address does
+            if (stream := self.stream) and stream.source != url:
+                stream.update_source(url)
             return
         if source != first:
             _LOGGER.info(
