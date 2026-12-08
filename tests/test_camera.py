@@ -872,8 +872,16 @@ async def test_get_stream_urls_is_for_admins_only(
         await _get_stream_urls(hass, camera.entity_id, hass_read_only_user)
 
 
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [(VivintSkyApiError("boom"), "boom"), (TimeoutError(), "TimeoutError")],
+)
 async def test_get_stream_urls_when_the_lookup_fails(
-    hass: HomeAssistant, mock_api: MagicMock, hass_admin_user: MockUser
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    hass_admin_user: MockUser,
+    error: Exception,
+    message: str,
 ) -> None:
     """Test an error is raised if the URLs can't be looked up."""
     _, camera, device = await _setup_camera(hass, mock_api)
@@ -883,8 +891,8 @@ async def test_get_stream_urls_when_the_lookup_fails(
         patch.object(
             device.alarm_panel,
             "get_panel_credentials",
-            side_effect=VivintSkyApiError("boom"),
+            side_effect=error,
         ),
-        pytest.raises(HomeAssistantError, match="could not be looked up: boom"),
+        pytest.raises(HomeAssistantError, match=f"could not be looked up: {message}"),
     ):
         await _get_stream_urls(hass, camera.entity_id, hass_admin_user)

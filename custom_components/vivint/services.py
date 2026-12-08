@@ -226,11 +226,12 @@ async def _async_get_stream_urls(call: ServiceCall) -> ServiceResponse:
         )
     try:
         return await camera.async_get_stream_urls()
-    except (VivintSkyApiError, ClientError) as err:
+    except (VivintSkyApiError, ClientError, TimeoutError) as err:
         raise HomeAssistantError(
             translation_domain=DOMAIN,
             translation_key="stream_urls_error",
-            translation_placeholders={"error": str(err)},
+            # A timeout has no message of its own
+            translation_placeholders={"error": str(err) or type(err).__name__},
         ) from err
 
 
