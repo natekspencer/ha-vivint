@@ -61,6 +61,8 @@ ATTR_STREAM_SOURCE = "stream_source"
 
 # The least time between checks of the sources after a failed snapshot or stream
 SOURCE_CHECK_INTERVAL = 60
+# How often a camera streaming from a fallback checks its earlier sources again
+FALLBACK_RECHECK_INTERVAL = timedelta(hours=1)
 
 
 async def async_setup_entry(
@@ -154,6 +156,7 @@ class VivintCameraEntity(VivintEntity, Camera):
         self.__recheck_source = False
         self.__removed = False
         self.__last_source_check: float | None = None
+        self.__cancel_fallback_recheck: CALLBACK_TYPE | None = None
 
     @property
     def unique_id(self) -> str:
@@ -181,6 +184,7 @@ class VivintCameraEntity(VivintEntity, Camera):
         await super().async_added_to_hass()
         self.async_on_remove(self.device.on(UPDATE, self._handle_online_change))
         self.async_on_remove(self._cancel_offline_retry)
+        self.async_on_remove(self._cancel_fallback_recheck)
         if self.__was_online:
             self._create_task(self._async_check_source(force=True))
         else:
@@ -276,11 +280,15 @@ class VivintCameraEntity(VivintEntity, Camera):
         ):
             return
         self.__checking_source = True
+        # Set before the lookup, so lookups that fail are limited too
+        self.__last_source_check = now
+        generation = self.__online_generation
         try:
             urls = await self._async_source_urls()
+            if generation != self.__online_generation:
+                return  # Stale: the camera went online or offline, or is removed
             self._use_first_source(urls)
             if len(urls) > 1:  # with only one source there's nothing to choose
-                self.__last_source_check = now
                 await self._async_find_source(urls)
         except Exception:
             _LOGGER.debug(
@@ -325,6 +333,12 @@ class VivintCameraEntity(VivintEntity, Camera):
     @callback
     def _use_source(self, source: RtspUrlType, url: str, first: RtspUrlType) -> None:
         """Stream from a source, moving the stream if it's open."""
+        if source == first:
+            self._cancel_fallback_recheck()
+        elif not self.__cancel_fallback_recheck:
+            self.__cancel_fallback_recheck = async_call_later(
+                self.hass, FALLBACK_RECHECK_INTERVAL, self._recheck_fallback
+            )
         if source == self.__source:
             # The source's URL can change, as when the panel's address does
             if (stream := self.stream) and stream.source != url:
@@ -345,6 +359,21 @@ class VivintCameraEntity(VivintEntity, Camera):
         self.async_write_ha_state()
         if stream := self.stream:
             stream.update_source(url)
+
+    @callback
+    def _recheck_fallback(self, _: datetime) -> None:
+        """Check whether an earlier source than the fallback plays again."""
+        self.__cancel_fallback_recheck = async_call_later(
+            self.hass, FALLBACK_RECHECK_INTERVAL, self._recheck_fallback
+        )
+        self._create_task(self._async_check_source(force=True))
+
+    @callback
+    def _cancel_fallback_recheck(self) -> None:
+        """Stop checking the earlier sources, if a fallback was in use."""
+        if self.__cancel_fallback_recheck:
+            self.__cancel_fallback_recheck()
+            self.__cancel_fallback_recheck = None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -412,13 +441,20 @@ class VivintCameraEntity(VivintEntity, Camera):
 
     @callback
     def _use_first_source(self, urls: list[tuple[RtspUrlType, str]]) -> None:
-        """Stream from the camera's first source, until a check finds another."""
-        if urls and all(source != self.__source for source, _ in urls):
-            moved = self.__source is not None
+        """Stream from the camera's first source, until a check finds another.
+
+        An open stream moves if its source is gone or its source's URL changed,
+        as when the panel's address does.
+        """
+        url = next((url for source, url in urls if source == self.__source), None)
+        if url is None:
+            if not urls:
+                return
             self.__source, url = urls[0]
+            self._cancel_fallback_recheck()
             self.async_write_ha_state()
-            if moved and (stream := self.stream):
-                stream.update_source(url)  # Its source is gone
+        if (stream := self.stream) and stream.source != url:
+            stream.update_source(url)
 
     async def _async_source_urls(self) -> list[tuple[RtspUrlType, str]]:
         """Return the URLs of the camera's sources, in the order they're tried."""
