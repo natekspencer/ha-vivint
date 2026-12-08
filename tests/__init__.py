@@ -4,16 +4,13 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+from pytest_homeassistant.common import MockConfigEntry
+
 from custom_components.vivint import PLATFORMS
 from custom_components.vivint.const import CONF_REFRESH_TOKEN, DOMAIN
 from homeassistant.const import CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
-
-try:
-    from pytest_homeassistant.common import MockConfigEntry
-except ImportError:  # Home Assistant < 2026.11
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 USERNAME = "user@example.com"
 PASSWORD = "password"

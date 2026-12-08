@@ -7,6 +7,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from pytest_homeassistant.common import MockUser
+from pytest_homeassistant.typing import ClientSessionGenerator
 from vivintpy.devices.camera import Camera as VivintCamera
 
 from custom_components.vivint import services
@@ -24,11 +26,6 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
 from . import MockConfigEntry
-
-try:
-    from pytest_homeassistant.common import MockUser
-except ImportError:  # Home Assistant < 2026.11
-    from pytest_homeassistant_custom_component.common import MockUser
 from .test_media_source import (
     CAMERA_ID,
     PANEL_ID,
@@ -37,11 +34,6 @@ from .test_media_source import (
     SEGMENT_SECONDS,
     FakeDvr,
 )
-
-try:
-    from pytest_homeassistant.typing import ClientSessionGenerator
-except ImportError:  # Home Assistant < 2026.11
-    from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 BASE_URL = "http://homeassistant.local:8123"
 # an hour inside the fake DVR's recording, on a segment boundary

@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from freezegun.api import FrozenDateTimeFactory
 import pytest
+from pytest_homeassistant.common import async_fire_time_changed
 from vivintpy.devices.camera import Camera as VivintCamera
 
 from custom_components.vivint.camera import VivintCameraEntity
@@ -22,11 +23,6 @@ from homeassistant.helpers import entity_registry as er
 
 from . import MockConfigEntry, setup_integration
 from .conftest import CAMERA_ID
-
-try:
-    from pytest_homeassistant.common import async_fire_time_changed
-except ImportError:  # Home Assistant < 2026.11
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 
 async def _setup_camera(
