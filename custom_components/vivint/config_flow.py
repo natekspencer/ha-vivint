@@ -27,9 +27,6 @@ from homeassistant.helpers.schema_config_entry_flow import (
     SchemaOptionsFlowHandler,
 )
 from homeassistant.helpers.selector import (
-    SelectOptionDict,
-    SelectSelector,
-    SelectSelectorConfig,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -39,12 +36,9 @@ from .const import (
     CONF_DISARM_CODE,
     CONF_MFA,
     CONF_REFRESH_TOKEN,
-    CONF_RTSP_STREAM,
     CONF_RTSP_URL_LOGGING,
-    DEFAULT_RTSP_STREAM,
     DEFAULT_RTSP_URL_LOGGING,
     DOMAIN,
-    RTSP_STREAM_TYPES,
 )
 from .hub import VivintHub
 
@@ -72,15 +66,6 @@ OPTIONS_SCHEMA = vol.Schema(
         vol.Optional(CONF_DISARM_CODE, default=""): TextSelector(
             TextSelectorConfig(type=TextSelectorType.PASSWORD)
         ),
-        vol.Optional(CONF_RTSP_STREAM, default=DEFAULT_RTSP_STREAM): SelectSelector(
-            SelectSelectorConfig(
-                options=[
-                    SelectOptionDict(value=str(k), label=v)
-                    for k, v in RTSP_STREAM_TYPES.items()
-                ],
-                mode="dropdown",
-            )
-        ),
         vol.Optional(CONF_RTSP_URL_LOGGING, default=DEFAULT_RTSP_URL_LOGGING): bool,
     }
 )
@@ -93,7 +78,7 @@ class VivintConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Vivint."""
 
     VERSION = 1
-    MINOR_VERSION = 5
+    MINOR_VERSION = 6
 
     def __init__(self) -> None:
         """Initialize a config flow."""

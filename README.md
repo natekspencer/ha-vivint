@@ -74,22 +74,19 @@ Alternatively:
 4. Follow the instructions to add the integration to your Home Assistant
 <!-- END AUTO-GENERATED INSTALLATION -->
 
-## ⚙️ Options
-
-After this integration is set up, you can choose where camera streams come from:
-
-- **RTSP Stream** - which RTSP stream source to use first, defaults to `Direct`. Can be one of:
-  - _Direct_ - straight from the camera on your network
-  - _Internal_ - through your Vivint panel on your network
-  - _External_ - through the Vivint cloud, for when your Vivint system and Home Assistant installation are on separate networks without access to each other
-
-  If a camera doesn't stream from the chosen source, it falls back to the next one in that order, and tries the chosen source again every hour. Some cameras report direct access but don't stream directly; they fall back to internal on their own.
-
 ## 📹 Camera streams
 
 Each camera has two camera entities: one that streams in HD, such as `camera.driveway`, and one that streams in SD, such as `camera.driveway_sd`. The SD entity is disabled by default. Enable it for previews, dashboards or slow connections. Only streams that are in use are opened, but each one that is open is another connection to your camera.
 
 If you set up the integration before this, and had turned off the old **HD Stream** option, your existing camera entities now stream in SD as before, and the HD entities are added disabled instead.
+
+A camera can stream from three sources, tried in this order:
+
+1. _Direct_ - straight from the camera on your network
+2. _Internal_ - through your Vivint panel on your network
+3. _External_ - through the Vivint cloud, for when your Vivint system and Home Assistant are on separate networks
+
+Each camera streams from the first source that plays. It checks again when Home Assistant starts, when the camera comes back online, and when its stream stops playing, so it moves back to an earlier source once that plays again. Some cameras report direct access but don't stream directly; they use the internal source instead. The `stream_source` attribute of each camera entity says which source it streams from. This replaces the old **RTSP Stream** option.
 
 ## 🎞️ Recordings
 

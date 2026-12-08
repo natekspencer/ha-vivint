@@ -19,6 +19,7 @@ from custom_components.vivint.const import (
     CONF_HD_STREAM,
     CONF_REFRESH_TOKEN,
     CONF_RTSP_STREAM,
+    CONF_RTSP_URL_LOGGING,
     DOMAIN,
     EVENT_TYPE,
 )
@@ -178,18 +179,26 @@ async def test_camera_motion_fires_event(
     assert device.name == camera.name
 
 
-async def test_migrates_rtsp_stream_option(
-    hass: HomeAssistant, mock_api: MagicMock
+@pytest.mark.parametrize("minor_version", [1, 5])
+async def test_migration_removes_the_rtsp_stream_option(
+    hass: HomeAssistant, mock_api: MagicMock, minor_version: int
 ) -> None:
-    """Test old entries move to the current version and stream option values."""
-    entry = create_entry(hass, minor_version=1, options={CONF_RTSP_STREAM: "1"})
+    """Test old entries move to the current version without the stream option.
+
+    Every stream source is now tried in turn, so there's none to choose.
+    """
+    entry = create_entry(
+        hass,
+        minor_version=minor_version,
+        options={CONF_RTSP_STREAM: "1", CONF_RTSP_URL_LOGGING: True},
+    )
 
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
     assert entry.state is ConfigEntryState.LOADED
-    assert entry.minor_version == 5
-    assert entry.options[CONF_RTSP_STREAM] == "internal"
+    assert entry.minor_version == 6
+    assert entry.options == {CONF_RTSP_URL_LOGGING: True}
 
 
 async def test_future_version_fails_migration(
@@ -222,7 +231,7 @@ async def test_migration_removes_the_password(
     await hass.async_block_till_done()
 
     assert entry.state is ConfigEntryState.LOADED
-    assert entry.minor_version == 5
+    assert entry.minor_version == 6
     assert entry.data == {CONF_USERNAME: USERNAME, CONF_REFRESH_TOKEN: REFRESH_TOKEN}
     mock_api.connect.assert_awaited_once_with(None)
 
@@ -254,7 +263,7 @@ async def test_migration_keeps_hd_cameras(
     await hass.async_block_till_done()
 
     registry = er.async_get(hass)
-    assert entry.minor_version == 5
+    assert entry.minor_version == 6
     assert CONF_HD_STREAM not in entry.options
     assert registry.async_get_entity_id("camera", DOMAIN, "1-70") == entity_id
     sd = registry.async_get(registry.async_get_entity_id("camera", DOMAIN, "1-70-sd"))
@@ -273,7 +282,7 @@ async def test_migration_keeps_sd_cameras_on_sd(
     await hass.async_block_till_done()
 
     registry = er.async_get(hass)
-    assert entry.minor_version == 5
+    assert entry.minor_version == 6
     assert CONF_HD_STREAM not in entry.options
     assert registry.async_get_entity_id("camera", DOMAIN, "1-70-sd") == entity_id
     hd = registry.async_get(registry.async_get_entity_id("camera", DOMAIN, "1-70"))
@@ -305,9 +314,7 @@ async def test_new_options_reload(hass: HomeAssistant, mock_api: MagicMock) -> N
     """Test changing the options reloads the integration."""
     entry = await setup_integration(hass)
 
-    hass.config_entries.async_update_entry(
-        entry, options={CONF_RTSP_STREAM: "external"}
-    )
+    hass.config_entries.async_update_entry(entry, options={CONF_RTSP_URL_LOGGING: True})
     await hass.async_block_till_done()
 
     assert mock_api.connect.await_count == 2
