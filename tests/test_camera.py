@@ -610,3 +610,66 @@ async def test_only_source_is_not_checked(
     await hass.async_block_till_done(wait_background_tasks=True)
 
     mock_camera_frames.assert_not_called()
+
+
+async def test_offline_check_retried_after_a_failed_lookup(
+    hass: HomeAssistant, mock_api: MagicMock, freezer: FrozenDateTimeFactory
+) -> None:
+    """Test an offline camera is checked again if its URLs can't be looked up."""
+    _poll_camera_online(mock_api, False)
+    credentials = {"n": "panel", "pswd": "secret"}
+    mock_api.get_panel_credentials.side_effect = [RuntimeError("boom"), credentials]
+
+    with patch(GET_IMAGE, return_value=b"frame") as get_image:
+        _, camera, _ = await _setup_camera(hass, mock_api)
+        clock = _Clock(hass, freezer)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        get_image.assert_not_awaited()
+        assert hass.states.get(camera.entity_id).state == STATE_UNAVAILABLE
+
+        await clock.advance(timedelta(minutes=5))
+
+    get_image.assert_awaited_once()
+    assert hass.states.get(camera.entity_id).state != STATE_UNAVAILABLE
+
+
+async def test_forced_check_during_a_check_runs_after_it(
+    hass: HomeAssistant, mock_api: MagicMock, mock_camera_frames: MagicMock
+) -> None:
+    """Test a forced check asked for during another check isn't dropped.
+
+    The running check can be stale when it ends, as when the camera goes offline
+    and back online meanwhile.
+    """
+    release = asyncio.Event()
+
+    async def get_image(hass: HomeAssistant, input_source: str, **_) -> None:
+        await release.wait()
+
+    mock_camera_frames.side_effect = get_image
+    _, camera, _ = await _setup_camera(hass, mock_api, internal=True)
+    await hass.async_block_till_done()
+    assert mock_camera_frames.await_count == 1  # The check at startup waits
+
+    await camera._async_check_source(force=True)
+    release.set()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert mock_camera_frames.await_count == 4  # Both sources, twice
+
+
+async def test_open_stream_moves_when_its_source_is_gone(
+    hass: HomeAssistant, mock_api: MagicMock
+) -> None:
+    """Test an open stream moves to the first source left when its own is gone."""
+    _, camera, device = await _setup_camera(hass, mock_api, internal=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    camera.stream = stream = _mock_stream(preload=False)
+    assert PANEL_STREAM in await camera.stream_source()
+
+    device.data["ciu"] = []
+    url = await camera.stream_source()
+
+    assert EXTERNAL_STREAM in url
+    stream.update_source.assert_called_once_with(url)
+    assert hass.states.get(camera.entity_id).attributes["stream_source"] == "external"

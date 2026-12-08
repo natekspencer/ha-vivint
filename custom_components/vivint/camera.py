@@ -150,6 +150,9 @@ class VivintCameraEntity(VivintEntity, Camera):
         # check finds it doesn't play
         self.__source: RtspUrlType | None = None
         self.__checking_source = False
+        # Set when a forced check is asked for while another check runs
+        self.__recheck_source = False
+        self.__removed = False
         self.__last_source_check: float | None = None
 
     @property
@@ -211,7 +214,11 @@ class VivintCameraEntity(VivintEntity, Camera):
         camera stays available if a frame can be read from it.
         """
         generation = self.__online_generation
-        image = await self._async_find_source()
+        try:
+            image = await self._async_find_source()
+        except Exception:
+            _LOGGER.debug("Could not check the stream of %s", self.name, exc_info=True)
+            image = None  # Tried again later, like a stream that doesn't play
         if generation != self.__online_generation:
             return  # The camera went online or offline while its stream was checked
         if image:
@@ -257,14 +264,15 @@ class VivintCameraEntity(VivintEntity, Camera):
         they're checked at most once every SOURCE_CHECK_INTERVAL seconds.
         """
         now = time.monotonic()
-        if (
-            self.__checking_source
-            or not self.device.is_online
-            or (
-                not force
-                and self.__last_source_check is not None
-                and now - self.__last_source_check < SOURCE_CHECK_INTERVAL
-            )
+        if self.__checking_source:
+            # The running check may be stale by the time it ends, as when the
+            # camera goes offline and back online, so run a forced one after it
+            self.__recheck_source |= force
+            return
+        if not self.device.is_online or (
+            not force
+            and self.__last_source_check is not None
+            and now - self.__last_source_check < SOURCE_CHECK_INTERVAL
         ):
             return
         self.__checking_source = True
@@ -280,6 +288,9 @@ class VivintCameraEntity(VivintEntity, Camera):
             )
         finally:
             self.__checking_source = False
+            if self.__recheck_source and not self.__removed:
+                self.__recheck_source = False
+                self._create_task(self._async_check_source(force=True))
 
     async def _async_find_source(
         self, urls: list[tuple[RtspUrlType, str]] | None = None
@@ -400,8 +411,11 @@ class VivintCameraEntity(VivintEntity, Camera):
     def _use_first_source(self, urls: list[tuple[RtspUrlType, str]]) -> None:
         """Stream from the camera's first source, until a check finds another."""
         if urls and all(source != self.__source for source, _ in urls):
-            self.__source = urls[0][0]
+            moved = self.__source is not None
+            self.__source, url = urls[0]
             self.async_write_ha_state()
+            if moved and (stream := self.stream):
+                stream.update_source(url)  # Its source is gone
 
     async def _async_source_urls(self) -> list[tuple[RtspUrlType, str]]:
         """Return the URLs of the camera's sources, in the order they're tried."""
@@ -423,6 +437,7 @@ class VivintCameraEntity(VivintEntity, Camera):
         leaves the old worker reconnecting to its stream URL in the background.
         """
         await super().async_will_remove_from_hass()
+        self.__removed = True
         self.__online_generation += 1  # Discard any stream check still running
         await self._async_stop_stream()
 
