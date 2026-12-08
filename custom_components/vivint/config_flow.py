@@ -32,14 +32,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from .const import (
-    CONF_DISARM_CODE,
-    CONF_MFA,
-    CONF_REFRESH_TOKEN,
-    CONF_RTSP_URL_LOGGING,
-    DEFAULT_RTSP_URL_LOGGING,
-    DOMAIN,
-)
+from .const import CONF_DISARM_CODE, CONF_MFA, CONF_REFRESH_TOKEN, DOMAIN
 from .hub import VivintHub
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,7 +59,6 @@ OPTIONS_SCHEMA = vol.Schema(
         vol.Optional(CONF_DISARM_CODE, default=""): TextSelector(
             TextSelectorConfig(type=TextSelectorType.PASSWORD)
         ),
-        vol.Optional(CONF_RTSP_URL_LOGGING, default=DEFAULT_RTSP_URL_LOGGING): bool,
     }
 )
 OPTIONS_FLOW = {
@@ -78,7 +70,7 @@ class VivintConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Vivint."""
 
     VERSION = 1
-    MINOR_VERSION = 6
+    MINOR_VERSION = 7
 
     def __init__(self) -> None:
         """Initialize a config flow."""

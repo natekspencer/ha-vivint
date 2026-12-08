@@ -10,15 +10,22 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from freezegun.api import FrozenDateTimeFactory
 import pytest
-from pytest_homeassistant.common import async_fire_time_changed
+from pytest_homeassistant.common import MockUser, async_fire_time_changed
 from vivintpy.devices.camera import Camera as VivintCamera
+from vivintpy.exceptions import VivintSkyApiError
 
 from custom_components.vivint.camera import VivintCameraEntity
+from custom_components.vivint.const import DOMAIN
 from homeassistant.components.camera import DynamicStreamSettings
 from homeassistant.components.camera.const import DATA_CAMERA_PREFS, DATA_COMPONENT
 from homeassistant.components.stream import Stream
 from homeassistant.const import STATE_UNAVAILABLE, Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+)
 from homeassistant.helpers import entity_registry as er
 
 from . import MockConfigEntry, setup_integration
@@ -801,3 +808,124 @@ async def test_added_earlier_source_is_rechecked_hourly(
 
     assert PANEL_STREAM in stream.source
     assert hass.states.get(camera.entity_id).attributes["stream_source"] == "internal"
+
+
+async def _get_stream_urls(hass: HomeAssistant, entity_id: str, user: MockUser) -> dict:
+    """Call the get_stream_urls action as a user and return its response."""
+    return await hass.services.async_call(
+        DOMAIN,
+        "get_stream_urls",
+        {"entity_id": entity_id},
+        blocking=True,
+        return_response=True,
+        context=Context(user_id=user.id),
+    )
+
+
+async def test_get_stream_urls(
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    mock_camera_frames: MagicMock,
+    hass_admin_user: MockUser,
+) -> None:
+    """Test the action returns the URL of each source and the one in use."""
+    mock_camera_frames.side_effect = _frames_from(EXTERNAL_STREAM)
+    _, camera, _ = await _setup_camera(hass, mock_api, internal=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    response = await _get_stream_urls(hass, camera.entity_id, hass_admin_user)
+
+    assert response["stream_source"] == "external"
+    urls = response["urls"]
+    assert urls["direct"] is None  # The test camera has no direct stream
+    assert urls["internal"].endswith(f"@{PANEL_STREAM}/Video-70")
+    assert urls["external"].endswith(f"@{EXTERNAL_STREAM}:5544/1/Video-70")
+
+
+async def test_get_stream_urls_of_the_sd_camera(
+    hass: HomeAssistant, mock_api: MagicMock, hass_admin_user: MockUser
+) -> None:
+    """Test the SD camera entity gives the SD stream's URLs, once enabled."""
+    entry, _, _ = await _setup_camera(hass, mock_api, internal=True)
+    registry = er.async_get(hass)
+    sd_entity_id = registry.async_get_entity_id("camera", DOMAIN, "1-70-sd")
+    assert sd_entity_id
+
+    with pytest.raises(ServiceValidationError, match="is disabled"):
+        await _get_stream_urls(hass, sd_entity_id, hass_admin_user)
+
+    registry.async_update_entity(sd_entity_id, disabled_by=None)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    response = await _get_stream_urls(hass, sd_entity_id, hass_admin_user)
+
+    assert response["urls"]["internal"].endswith(f"@{PANEL_STREAM}/Video-70_SD")
+
+
+async def test_get_stream_urls_is_for_admins_only(
+    hass: HomeAssistant, mock_api: MagicMock, hass_read_only_user: MockUser
+) -> None:
+    """Test users who aren't admins can't get the URLs, which hold credentials."""
+    _, camera, _ = await _setup_camera(hass, mock_api)
+
+    with pytest.raises(Unauthorized):
+        await _get_stream_urls(hass, camera.entity_id, hass_read_only_user)
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [(VivintSkyApiError("boom"), "boom"), (TimeoutError(), "TimeoutError")],
+)
+async def test_get_stream_urls_when_the_lookup_fails(
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    hass_admin_user: MockUser,
+    error: Exception,
+    message: str,
+) -> None:
+    """Test an error is raised if the URLs can't be looked up."""
+    _, camera, device = await _setup_camera(hass, mock_api)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    with (
+        patch.object(
+            device.alarm_panel,
+            "get_panel_credentials",
+            side_effect=error,
+        ),
+        pytest.raises(HomeAssistantError, match=f"could not be looked up: {message}"),
+    ):
+        await _get_stream_urls(hass, camera.entity_id, hass_admin_user)
+
+
+async def test_get_stream_urls_names_a_listed_source(
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    mock_camera_frames: MagicMock,
+    hass_admin_user: MockUser,
+) -> None:
+    """Test the source in use is one with a URL, even if its own is gone."""
+    mock_camera_frames.side_effect = _frames_from(PANEL_STREAM)
+    _, camera, device = await _setup_camera(hass, mock_api, internal=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    device.data["ciu"] = []
+
+    response = await _get_stream_urls(hass, camera.entity_id, hass_admin_user)
+
+    assert response["urls"]["internal"] is None
+    assert response["stream_source"] == "external"
+
+
+async def test_get_stream_urls_of_a_camera_that_is_not_loaded(
+    hass: HomeAssistant, mock_api: MagicMock, hass_admin_user: MockUser
+) -> None:
+    """Test an enabled camera the panel no longer reports isn't called disabled."""
+    entry, _, _ = await _setup_camera(hass, mock_api)
+    entity_id = (
+        er.async_get(hass)
+        .async_get_or_create("camera", DOMAIN, "1-99", config_entry=entry)
+        .entity_id
+    )
+
+    with pytest.raises(ServiceValidationError, match="is not loaded"):
+        await _get_stream_urls(hass, entity_id, hass_admin_user)

@@ -25,8 +25,6 @@ from homeassistant.helpers.event import async_call_later
 from . import VivintConfigEntry
 from .const import (
     CAMERA_SD_UNIQUE_ID_SUFFIX,
-    CONF_RTSP_URL_LOGGING,
-    DEFAULT_RTSP_URL_LOGGING,
     RTSP_STREAM_DIRECT,
     RTSP_STREAM_EXTERNAL,
     RTSP_STREAM_INTERNAL,
@@ -74,17 +72,10 @@ async def async_setup_entry(
     entities = []
     hub: VivintHub = entry.runtime_data
 
-    rtsp_url_logging = entry.options.get(
-        CONF_RTSP_URL_LOGGING, DEFAULT_RTSP_URL_LOGGING
-    )
-
     for system in hub.account.systems:
         for alarm_panel in system.alarm_panels:
             for device in alarm_panel.devices:
                 if isinstance(device, VivintCamera):
-                    if rtsp_url_logging:
-                        await log_rtsp_urls(device)
-
                     # The SD stream is disabled by default, so it's only opened
                     # for those who enable it
                     entities.extend(
@@ -100,20 +91,6 @@ async def async_setup_entry(
         return
 
     async_add_entities(entities)
-
-
-async def log_rtsp_urls(device: VivintCamera) -> None:
-    """Logs the rtsp urls of a Vivint camera."""
-    _LOGGER.info(
-        "%s rtsp urls:\n  direct hd: %s\n  direct sd: %s\n  internal hd: %s\n  internal sd: %s\n  external hd: %s\n  external sd: %s",
-        device.name,
-        await device.get_direct_rtsp_url(hd=True),
-        await device.get_direct_rtsp_url(hd=False),
-        await device.get_rtsp_url(internal=True, hd=True),
-        await device.get_rtsp_url(internal=True, hd=False),
-        await device.get_rtsp_url(internal=False, hd=True),
-        await device.get_rtsp_url(internal=False, hd=False),
-    )
 
 
 class VivintCameraEntity(VivintEntity, Camera):
@@ -379,6 +356,16 @@ class VivintCameraEntity(VivintEntity, Camera):
         if self.__cancel_fallback_recheck:
             self.__cancel_fallback_recheck()
             self.__cancel_fallback_recheck = None
+
+    async def async_get_stream_urls(self) -> dict[str, Any]:
+        """Return the URL of each of the stream's sources, and the one it uses."""
+        urls = dict(await self._async_source_urls())
+        # A source that's gone is replaced by the first, as _use_first_source does
+        source = self.__source if self.__source in urls else next(iter(urls), None)
+        return {
+            ATTR_STREAM_SOURCE: None if source is None else SOURCE_NAMES[source],
+            "urls": {name: urls.get(type_) for type_, name in SOURCE_NAMES.items()},
+        }
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
