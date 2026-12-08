@@ -360,7 +360,8 @@ class VivintCameraEntity(VivintEntity, Camera):
     async def async_get_stream_urls(self) -> dict[str, Any]:
         """Return the URL of each of the stream's sources, and the one it uses."""
         urls = dict(await self._async_source_urls())
-        source = self.__source
+        # A source that's gone is replaced by the first, as _use_first_source does
+        source = self.__source if self.__source in urls else next(iter(urls), None)
         return {
             ATTR_STREAM_SOURCE: None if source is None else SOURCE_NAMES[source],
             "urls": {name: urls.get(type_) for type_, name in SOURCE_NAMES.items()},

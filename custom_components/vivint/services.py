@@ -216,12 +216,15 @@ async def _async_get_stream_urls(call: ServiceCall) -> ServiceResponse:
 
     hass = call.hass
     entity_id: str = call.data[ATTR_ENTITY_ID]
-    _camera_entry(hass, entity_id)
+    registry_entry, _ = _camera_entry(hass, entity_id)
     camera = hass.data[CAMERA_DATA_COMPONENT].get_entity(entity_id)
     if not isinstance(camera, VivintCameraEntity):
+        # Not loaded: disabled, or no longer reported by the panel
         raise ServiceValidationError(
             translation_domain=DOMAIN,
-            translation_key="camera_disabled",
+            translation_key="camera_disabled"
+            if registry_entry.disabled_by
+            else "camera_not_loaded",
             translation_placeholders={"entity_id": entity_id},
         )
     try:

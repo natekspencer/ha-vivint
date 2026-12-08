@@ -896,3 +896,36 @@ async def test_get_stream_urls_when_the_lookup_fails(
         pytest.raises(HomeAssistantError, match=f"could not be looked up: {message}"),
     ):
         await _get_stream_urls(hass, camera.entity_id, hass_admin_user)
+
+
+async def test_get_stream_urls_names_a_listed_source(
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    mock_camera_frames: MagicMock,
+    hass_admin_user: MockUser,
+) -> None:
+    """Test the source in use is one with a URL, even if its own is gone."""
+    mock_camera_frames.side_effect = _frames_from(PANEL_STREAM)
+    _, camera, device = await _setup_camera(hass, mock_api, internal=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    device.data["ciu"] = []
+
+    response = await _get_stream_urls(hass, camera.entity_id, hass_admin_user)
+
+    assert response["urls"]["internal"] is None
+    assert response["stream_source"] == "external"
+
+
+async def test_get_stream_urls_of_a_camera_that_is_not_loaded(
+    hass: HomeAssistant, mock_api: MagicMock, hass_admin_user: MockUser
+) -> None:
+    """Test an enabled camera the panel no longer reports isn't called disabled."""
+    entry, _, _ = await _setup_camera(hass, mock_api)
+    entity_id = (
+        er.async_get(hass)
+        .async_get_or_create("camera", DOMAIN, "1-99", config_entry=entry)
+        .entity_id
+    )
+
+    with pytest.raises(ServiceValidationError, match="is not loaded"):
+        await _get_stream_urls(hass, entity_id, hass_admin_user)
