@@ -177,14 +177,6 @@ class VivintClimate(VivintEntity, ClimateEntity):
             None if self.hvac_mode != HVACMode.HEAT_COOL else self.device.heat_set_point
         )
 
-    # Home Assistant before 2026.11 only reads the names without the native prefix.
-    # Remove these once the minimum in hacs.json reaches 2026.11.
-    _attr_temperature_unit = _attr_native_temperature_unit
-    current_temperature = native_current_temperature
-    target_temperature = native_target_temperature
-    target_temperature_high = native_target_temperature_high
-    target_temperature_low = native_target_temperature_low
-
     @property
     def max_temp(self) -> float | None:
         """Return the maximum temperature."""

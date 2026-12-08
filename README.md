@@ -43,7 +43,7 @@ This integration is available in the Home Assistant Marketplace.
 3. Select **Install**
 4. Restart Home Assistant if prompted
 
-> ℹ️ Requires Home Assistant 2026.8 or later. On versions before 2026.11, set up [HACS](https://hacs.xyz/docs/use/) first. The badge then opens HACS instead: search for `Vivint` in HACS, select **Download**, and restart Home Assistant.
+> ℹ️ Requires Home Assistant 2026.12 or later.
 
 ### Manual
 
@@ -74,20 +74,19 @@ Alternatively:
 4. Follow the instructions to add the integration to your Home Assistant
 <!-- END AUTO-GENERATED INSTALLATION -->
 
-## ⚙️ Options
-
-After this integration is set up, you can choose where camera streams come from:
-
-- **RTSP Stream** - which RTSP stream source to use, defaults to `Direct`. Can be one of:
-  - _Direct_ - falls back to the internal RTSP stream if direct access is unavailable
-  - _Internal_ - use this if, for some reason, you have a camera that doesn't seem to stream despite the Vivint API indicating direct access is available for it
-  - _External_ - use this option if your Vivint system and Home Assistant installation are on separate networks without access to each other
-
 ## 📹 Camera streams
 
 Each camera has two camera entities: one that streams in HD, such as `camera.driveway`, and one that streams in SD, such as `camera.driveway_sd`. The SD entity is disabled by default. Enable it for previews, dashboards or slow connections. Only streams that are in use are opened, but each one that is open is another connection to your camera.
 
 If you set up the integration before this, and had turned off the old **HD Stream** option, your existing camera entities now stream in SD as before, and the HD entities are added disabled instead.
+
+A camera can stream from three sources, tried in this order:
+
+1. _Direct_ - straight from the camera on your network
+2. _Internal_ - through your Vivint panel on your network
+3. _External_ - through the Vivint cloud, for when your Vivint system and Home Assistant are on separate networks
+
+Each camera streams from the first source that plays. It checks again when Home Assistant starts, when the camera comes back online, when its stream stops playing, and every hour while it's online and streams from a later source than its first, so it moves back to an earlier source once that plays again. Some cameras report direct access but don't stream directly; they use the internal source instead. The `stream_source` attribute of each camera entity says which source it streams from. This replaces the old **RTSP Stream** option.
 
 ## 🎞️ Recordings
 

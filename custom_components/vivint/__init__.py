@@ -273,6 +273,13 @@ async def async_migrate_entry(hass: HomeAssistant, entry: VivintConfigEntry) -> 
                 entry, minor_version=5, options=options
             )
 
+        if entry.minor_version < 6:
+            # Every stream source is now tried in turn, so there's none to choose
+            options = {k: v for k, v in entry.options.items() if k != CONF_RTSP_STREAM}
+            hass.config_entries.async_update_entry(
+                entry, minor_version=6, options=options
+            )
+
     _LOGGER.debug(
         "Migration to version %s.%s successful",
         entry.version,

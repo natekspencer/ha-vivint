@@ -39,7 +39,6 @@
       "init": {
         "data": {
           "disarm_code": "Disarm code",
-          "rtsp_stream": "Select which RTSP camera stream to use",
           "rtsp_url_logging": "Log camera RTSP URLs (this contains potentially sensitive information)"
         }
       }
