@@ -86,7 +86,7 @@ A camera can stream from three sources, tried in this order:
 2. _Internal_ - through your Vivint panel on your network
 3. _External_ - through the Vivint cloud, for when your Vivint system and Home Assistant are on separate networks
 
-Each camera streams from the first source that plays. It checks again when Home Assistant starts, when the camera comes back online, when its stream stops playing, and every hour while it streams from a later source than its first, so it moves back to an earlier source once that plays again. Some cameras report direct access but don't stream directly; they use the internal source instead. The `stream_source` attribute of each camera entity says which source it streams from. This replaces the old **RTSP Stream** option.
+Each camera streams from the first source that plays. It checks again when Home Assistant starts, when the camera comes back online, when its stream stops playing, and every hour while it's online and streams from a later source than its first, so it moves back to an earlier source once that plays again. Some cameras report direct access but don't stream directly; they use the internal source instead. The `stream_source` attribute of each camera entity says which source it streams from. This replaces the old **RTSP Stream** option.
 
 ## 🎞️ Recordings
 

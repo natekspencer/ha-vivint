@@ -333,12 +333,7 @@ class VivintCameraEntity(VivintEntity, Camera):
     @callback
     def _use_source(self, source: RtspUrlType, url: str, first: RtspUrlType) -> None:
         """Stream from a source, moving the stream if it's open."""
-        if source == first:
-            self._cancel_fallback_recheck()
-        elif not self.__cancel_fallback_recheck:
-            self.__cancel_fallback_recheck = async_call_later(
-                self.hass, FALLBACK_RECHECK_INTERVAL, self._recheck_fallback
-            )
+        self._schedule_fallback_recheck(source != first)
         if source == self.__source:
             # The source's URL can change, as when the panel's address does
             if (stream := self.stream) and stream.source != url:
@@ -359,6 +354,16 @@ class VivintCameraEntity(VivintEntity, Camera):
         self.async_write_ha_state()
         if stream := self.stream:
             stream.update_source(url)
+
+    @callback
+    def _schedule_fallback_recheck(self, on_fallback: bool) -> None:
+        """Check the earlier sources hourly while streaming from a fallback."""
+        if not on_fallback or self.__removed:
+            self._cancel_fallback_recheck()
+        elif not self.__cancel_fallback_recheck:
+            self.__cancel_fallback_recheck = async_call_later(
+                self.hass, FALLBACK_RECHECK_INTERVAL, self._recheck_fallback
+            )
 
     @callback
     def _recheck_fallback(self, _: datetime) -> None:
@@ -451,8 +456,9 @@ class VivintCameraEntity(VivintEntity, Camera):
             if not urls:
                 return
             self.__source, url = urls[0]
-            self._cancel_fallback_recheck()
             self.async_write_ha_state()
+        # An earlier source can be added, making the current one a fallback
+        self._schedule_fallback_recheck(self.__source != urls[0][0])
         if (stream := self.stream) and stream.source != url:
             stream.update_source(url)
 

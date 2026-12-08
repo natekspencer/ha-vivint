@@ -436,6 +436,7 @@ async def test_hd_and_sd_entities(hass: HomeAssistant, mock_api: MagicMock) -> N
 
 # Where the test camera's internal and external streams are
 PANEL_STREAM = "192.168.1.2:8554"
+PANEL_URL = f"rtsp://{PANEL_STREAM}/Video-70"
 EXTERNAL_STREAM = "v.vivint.example"
 
 
@@ -773,3 +774,30 @@ async def test_first_source_is_not_rechecked(
     await clock.advance(timedelta(hours=1))
 
     assert mock_camera_frames.await_count == checks
+
+
+async def test_added_earlier_source_is_rechecked_hourly(
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    mock_camera_frames: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test a source that becomes a fallback when an earlier one is added."""
+    mock_camera_frames.side_effect = _frames_from(PANEL_STREAM)
+    clock = _Clock(hass, freezer)
+    _, camera, device = await _setup_camera(hass, mock_api)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    stream = await _open_stream(camera)
+    assert EXTERNAL_STREAM in stream.source
+
+    # The panel's stream is added, and stays when the system is next refreshed
+    system = mock_api.get_system_data.side_effect(None)
+    devices = system["system"]["par"][0]["d"]
+    next(d for d in devices if d["_id"] == CAMERA_ID)["ciu"] = [PANEL_URL]
+    mock_api.get_system_data.side_effect = lambda _: copy.deepcopy(system)
+    device.data["ciu"] = [PANEL_URL]
+    assert EXTERNAL_STREAM in await camera.stream_source()
+    await clock.advance(timedelta(hours=1))
+
+    assert PANEL_STREAM in stream.source
+    assert hass.states.get(camera.entity_id).attributes["stream_source"] == "internal"
