@@ -88,6 +88,15 @@ A camera can stream from three sources, tried in this order:
 
 Each camera streams from the first source that plays. It checks again when Home Assistant starts, when the camera comes back online, when its stream stops playing, and every hour while it's online and streams from a later source than its first, so it moves back to an earlier source once that plays again. Some cameras report direct access but don't stream directly; they use the internal source instead. The `stream_source` attribute of each camera entity says which source it streams from. This replaces the old **RTSP Stream** option.
 
+To use a camera's stream in other tools, the **Vivint: Get stream URLs** action (`vivint.get_stream_urls`) returns the URL of each of its sources, and the source it streams from. Use the SD camera entity for the SD stream's URLs. The URLs hold your Vivint panel's credentials, so only admins can use this action: keep them private. This replaces the old **Log camera RTSP URLs** option.
+
+```yaml
+action: vivint.get_stream_urls
+data:
+  entity_id: camera.driveway
+response_variable: streams
+```
+
 ## 🎞️ Recordings
 
 If your system has a Vivint DVR (Smart Drive), its continuous recordings appear in the **Media** browser under **Vivint recordings**. Pick a camera, a day, and an hour to play it back.

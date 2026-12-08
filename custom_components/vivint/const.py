@@ -18,8 +18,8 @@ CONF_DISARM_CODE = "disarm_code"
 CONF_HD_STREAM = "hd_stream"
 # Replaced by trying every stream source in turn; only read to migrate entries
 CONF_RTSP_STREAM = "rtsp_stream"
+# Replaced by the get_stream_urls action; only read to migrate entries
 CONF_RTSP_URL_LOGGING = "rtsp_url_logging"
-DEFAULT_RTSP_URL_LOGGING = False
 
 # Added to a camera's unique id for the entity that streams it in SD
 CAMERA_SD_UNIQUE_ID_SUFFIX = "-sd"

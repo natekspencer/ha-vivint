@@ -39,6 +39,7 @@ from .const import (
     CONF_HD_STREAM,
     CONF_REFRESH_TOKEN,
     CONF_RTSP_STREAM,
+    CONF_RTSP_URL_LOGGING,
     DATA_PLAYBACKS,
     DOMAIN,
     EVENT_TYPE,
@@ -278,6 +279,15 @@ async def async_migrate_entry(hass: HomeAssistant, entry: VivintConfigEntry) -> 
             options = {k: v for k, v in entry.options.items() if k != CONF_RTSP_STREAM}
             hass.config_entries.async_update_entry(
                 entry, minor_version=6, options=options
+            )
+
+        if entry.minor_version < 7:
+            # Stream URLs are now returned by the get_stream_urls action
+            options = {
+                k: v for k, v in entry.options.items() if k != CONF_RTSP_URL_LOGGING
+            }
+            hass.config_entries.async_update_entry(
+                entry, minor_version=7, options=options
             )
 
     _LOGGER.debug(

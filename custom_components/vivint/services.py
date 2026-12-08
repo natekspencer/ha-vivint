@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from aiohttp import ClientError
 from vivintpy.devices.camera import Camera as VivintCamera
-from vivintpy.exceptions import SpaceMonkeyError
+from vivintpy.exceptions import SpaceMonkeyError, VivintSkyApiError
 import voluptuous as vol
 
 from homeassistant.auth.permissions.const import POLICY_READ
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.components.camera import DATA_COMPONENT as CAMERA_DATA_COMPONENT
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import (
     HomeAssistant,
@@ -26,6 +28,7 @@ from homeassistant.exceptions import (
 )
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.network import NoURLAvailableError, get_url
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 
 from .const import CAMERA_SD_UNIQUE_ID_SUFFIX, DOMAIN
@@ -38,6 +41,7 @@ from .media_source import (
 )
 
 SERVICE_GET_RECORDING = "get_recording"
+SERVICE_GET_STREAM_URLS = "get_stream_urls"
 ATTR_START = "start"
 ATTR_END = "end"
 
@@ -51,6 +55,9 @@ GET_RECORDING_SCHEMA = vol.Schema(
         vol.Required(ATTR_END): cv.datetime,
     }
 )
+
+
+GET_STREAM_URLS_SCHEMA = vol.Schema({vol.Required(ATTR_ENTITY_ID): cv.entity_id})
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -70,6 +77,29 @@ def _base_url(hass: HomeAssistant) -> str:
         return get_url(hass, allow_cloud=False, allow_external=False)
     except NoURLAvailableError:
         return ""
+
+
+def _camera_entry(
+    hass: HomeAssistant, entity_id: str
+) -> tuple[er.RegistryEntry, ConfigEntry]:
+    """Return a Vivint camera's registry entry and its loaded config entry."""
+    registry_entry = er.async_get(hass).async_get(entity_id)
+    if (
+        registry_entry is None
+        or registry_entry.platform != DOMAIN
+        or registry_entry.domain != "camera"
+    ):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="not_a_vivint_camera",
+            translation_placeholders={"entity_id": entity_id},
+        )
+    entry = hass.config_entries.async_get_entry(registry_entry.config_entry_id or "")
+    if entry is None or entry.state is not ConfigEntryState.LOADED:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="not_loaded"
+        )
+    return registry_entry, entry
 
 
 async def _async_get_recording(call: ServiceCall) -> ServiceResponse:
@@ -106,22 +136,7 @@ async def _async_get_recording(call: ServiceCall) -> ServiceResponse:
                 context=call.context, entity_id=entity_id, permission=POLICY_READ
             )
 
-    registry_entry = er.async_get(hass).async_get(entity_id)
-    if (
-        registry_entry is None
-        or registry_entry.platform != DOMAIN
-        or registry_entry.domain != "camera"
-    ):
-        raise ServiceValidationError(
-            translation_domain=DOMAIN,
-            translation_key="not_a_vivint_camera",
-            translation_placeholders={"entity_id": entity_id},
-        )
-    entry = hass.config_entries.async_get_entry(registry_entry.config_entry_id or "")
-    if entry is None or entry.state is not ConfigEntryState.LOADED:
-        raise ServiceValidationError(
-            translation_domain=DOMAIN, translation_key="not_loaded"
-        )
+    registry_entry, entry = _camera_entry(hass, entity_id)
 
     # Camera entities are identified by "<panel id>-<device id>", with a suffix for
     # the SD stream; the device id is also the camera's id on the DVR
@@ -191,6 +206,34 @@ async def _async_get_recording(call: ServiceCall) -> ServiceResponse:
     }
 
 
+async def _async_get_stream_urls(call: ServiceCall) -> ServiceResponse:
+    """Return the URL of each of a camera's stream sources, and the one it uses.
+
+    The URLs hold the credentials of the panel, so only admins may get them.
+    """
+    # Imported here to avoid an import cycle through __init__
+    from .camera import VivintCameraEntity
+
+    hass = call.hass
+    entity_id: str = call.data[ATTR_ENTITY_ID]
+    _camera_entry(hass, entity_id)
+    camera = hass.data[CAMERA_DATA_COMPONENT].get_entity(entity_id)
+    if not isinstance(camera, VivintCameraEntity):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="camera_disabled",
+            translation_placeholders={"entity_id": entity_id},
+        )
+    try:
+        return await camera.async_get_stream_urls()
+    except (VivintSkyApiError, ClientError) as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="stream_urls_error",
+            translation_placeholders={"error": str(err)},
+        ) from err
+
+
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register the actions of the integration."""
@@ -199,5 +242,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_GET_RECORDING,
         _async_get_recording,
         schema=GET_RECORDING_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_GET_STREAM_URLS,
+        _async_get_stream_urls,
+        schema=GET_STREAM_URLS_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )

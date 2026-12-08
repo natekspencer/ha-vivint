@@ -38,8 +38,7 @@
     "step": {
       "init": {
         "data": {
-          "disarm_code": "Disarm code",
-          "rtsp_url_logging": "Log camera RTSP URLs (this contains potentially sensitive information)"
+          "disarm_code": "Disarm code"
         }
       }
     },
@@ -112,6 +111,16 @@
           "description": "End of the footage, at most 24 hours after the start."
         }
       }
+    },
+    "get_stream_urls": {
+      "name": "Get stream URLs",
+      "description": "Gets the URL of each of a camera's stream sources, and the source it streams from. The URLs hold the credentials of your Vivint panel, so only admins can use this action.",
+      "fields": {
+        "entity_id": {
+          "name": "Camera",
+          "description": "The Vivint camera whose stream URLs to get. The SD camera entity gives the SD stream's URLs."
+        }
+      }
     }
   },
   "exceptions": {
@@ -132,6 +141,12 @@
     },
     "dvr_error": {
       "message": "The Vivint DVR could not be reached: {error}"
+    },
+    "camera_disabled": {
+      "message": "{entity_id} is disabled."
+    },
+    "stream_urls_error": {
+      "message": "The stream URLs could not be looked up: {error}"
     }
   }
 }

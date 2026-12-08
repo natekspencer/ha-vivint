@@ -14,3 +14,11 @@ get_recording:
       required: true
       selector:
         datetime:
+get_stream_urls:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: vivint
+          domain: camera

@@ -402,3 +402,4 @@ async def test_action_is_registered_on_setup(hass: HomeAssistant) -> None:
     assert await async_setup_component(hass, DOMAIN, {})
 
     assert hass.services.has_service(DOMAIN, services.SERVICE_GET_RECORDING)
+    assert hass.services.has_service(DOMAIN, services.SERVICE_GET_STREAM_URLS)

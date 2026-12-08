@@ -18,7 +18,6 @@ from custom_components.vivint.const import (
     CONF_DISARM_CODE,
     CONF_MFA,
     CONF_REFRESH_TOKEN,
-    CONF_RTSP_URL_LOGGING,
     DOMAIN,
 )
 from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
@@ -285,10 +284,7 @@ async def test_options_flow(
 ) -> None:
     """Test options are validated, saved and reload the entry."""
     hub = init_integration.runtime_data
-    options = {
-        CONF_DISARM_CODE: "1234",
-        CONF_RTSP_URL_LOGGING: False,
-    }
+    options = {CONF_DISARM_CODE: "1234"}
 
     result = await hass.config_entries.options.async_init(init_integration.entry_id)
     assert result["type"] is FlowResultType.FORM
