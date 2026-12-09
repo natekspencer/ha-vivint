@@ -17,17 +17,23 @@ from homeassistant.components.camera import Camera, CameraEntityFeature
 from homeassistant.components.camera.prefs import get_dynamic_camera_stream_settings
 from homeassistant.components.ffmpeg import async_get_image
 from homeassistant.components.stream import Stream
+from homeassistant.const import Platform
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, format_mac
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 
 from . import VivintConfigEntry
 from .const import (
     CAMERA_SD_UNIQUE_ID_SUFFIX,
+    DOMAIN,
+    PREFERRED_STREAM_SOURCE,
     RTSP_STREAM_DIRECT,
     RTSP_STREAM_EXTERNAL,
     RTSP_STREAM_INTERNAL,
+    SIGNAL_PREFERRED_STREAM_SOURCE,
 )
 from .hub import VivintEntity, VivintHub
 
@@ -43,12 +49,42 @@ def _ffmpeg_input(url: str) -> str:
     return f"-rtsp_transport tcp -i {shlex.quote(url)}"
 
 
-# The sources a stream is opened from, in the order they're tried
+# The sources a stream is opened from, in the order they're tried after the
+# camera's preferred one
 SOURCE_NAMES = {
     RtspUrlType.LOCAL: RTSP_STREAM_DIRECT,
     RtspUrlType.PANEL: RTSP_STREAM_INTERNAL,
     RtspUrlType.EXTERNAL: RTSP_STREAM_EXTERNAL,
 }
+
+
+# The sources a camera can try before the others. Direct is already tried first.
+PREFERABLE_SOURCES = (RtspUrlType.PANEL, RtspUrlType.EXTERNAL)
+
+
+def camera_key(device: VivintCamera) -> str:
+    """Return the key that ties a camera to its preferred source select."""
+    return f"{device.alarm_panel.id}-{device.id}"
+
+
+def get_preferred_source(
+    hass: HomeAssistant, device: VivintCamera
+) -> RtspUrlType | None:
+    """Return the source a camera tries first, or None to use the usual order.
+
+    It's kept in the entity registry options of the camera's select, so it goes
+    with the select when the camera is removed.
+    """
+    registry = er.async_get(hass)
+    unique_id = f"{camera_key(device)}-{PREFERRED_STREAM_SOURCE}"
+    if not (
+        (entity_id := registry.async_get_entity_id(Platform.SELECT, DOMAIN, unique_id))
+        and (entry := registry.async_get(entity_id))
+    ):
+        return None
+    name = entry.options.get(DOMAIN, {}).get(PREFERRED_STREAM_SOURCE)
+    return next((s for s in PREFERABLE_SOURCES if SOURCE_NAMES[s] == name), None)
+
 
 # How long to wait before trying the stream of an offline camera again, doubling
 # after each failed try
@@ -134,6 +170,10 @@ class VivintCameraEntity(VivintEntity, Camera):
         self.__removed = False
         self.__last_source_check: float | None = None
         self.__cancel_fallback_recheck: CALLBACK_TYPE | None = None
+        self.__preferred_source: RtspUrlType | None = None
+        # Bumped whenever the preferred source changes, so a check can tell that
+        # it changed while it ran, even if it changed back
+        self.__preference_changes = 0
 
     @property
     def unique_id(self) -> str:
@@ -162,6 +202,14 @@ class VivintCameraEntity(VivintEntity, Camera):
         self.async_on_remove(self.device.on(UPDATE, self._handle_online_change))
         self.async_on_remove(self._cancel_offline_retry)
         self.async_on_remove(self._cancel_fallback_recheck)
+        self.__preferred_source = get_preferred_source(self.hass, self.device)
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                SIGNAL_PREFERRED_STREAM_SOURCE.format(camera_key(self.device)),
+                self._handle_preferred_source,
+            )
+        )
         if self.__was_online:
             self._create_task(self._async_check_source(force=True))
         else:
@@ -182,6 +230,20 @@ class VivintCameraEntity(VivintEntity, Camera):
         else:
             self._create_task(self._async_check_offline_camera())
 
+    @callback
+    def _handle_preferred_source(self) -> None:
+        """Check the sources again, starting with the newly preferred one.
+
+        An offline camera whose stream doesn't play is already tried again later,
+        in the new order.
+        """
+        preferred = get_preferred_source(self.hass, self.device)
+        if preferred == self.__preferred_source:
+            return
+        self.__preferred_source = preferred
+        self.__preference_changes += 1
+        self._create_task(self._async_check_source(force=True))
+
     def _create_task(self, target: Coroutine[Any, Any, None]) -> None:
         """Run a task that is cancelled if the config entry unloads first."""
         self.hub.coordinator.config_entry.async_create_background_task(
@@ -195,6 +257,7 @@ class VivintCameraEntity(VivintEntity, Camera):
         camera stays available if a frame can be read from it.
         """
         generation = self.__online_generation
+        preference_changes = self.__preference_changes
         try:
             image = await self._async_find_source()
         except Exception:
@@ -209,8 +272,15 @@ class VivintCameraEntity(VivintEntity, Camera):
             self.__last_image = image
             self.__reachable_while_offline = True
             self.async_write_ha_state()
+            if preference_changes != self.__preference_changes:
+                # The sources may have been tried in an order that's no longer chosen
+                self._create_task(self._async_check_source(force=True))
             await self._async_start_preloaded_stream()
             return
+        await self._async_offline_stream_failed()
+
+    async def _async_offline_stream_failed(self) -> None:
+        """Make a camera reported offline unavailable, and try its stream later."""
         delay = self.__offline_retry_delay
         _LOGGER.debug(
             "%s is offline and its stream doesn't play, trying again in %s",
@@ -241,8 +311,11 @@ class VivintCameraEntity(VivintEntity, Camera):
     async def _async_check_source(self, force: bool = False) -> None:
         """Move the stream to the first source that plays, if it can choose one.
 
-        Sources are tried in order: direct, internal, then external. Unless forced,
-        they're checked at most once every SOURCE_CHECK_INTERVAL seconds.
+        The camera's preferred source is tried first, if it has one, then the others
+        in order: direct, internal, then external. Unless forced, they're checked
+        at most once every SOURCE_CHECK_INTERVAL seconds. A camera Vivint reports
+        offline is checked too while its stream plays. If none of its sources
+        plays, it's unavailable and tried again later, as by its offline check.
         """
         now = time.monotonic()
         if self.__checking_source:
@@ -250,7 +323,7 @@ class VivintCameraEntity(VivintEntity, Camera):
             # camera goes offline and back online, so run a forced one after it
             self.__recheck_source |= force
             return
-        if not self.device.is_online or (
+        if not self._is_streamable or (
             not force
             and self.__last_source_check is not None
             and now - self.__last_source_check < SOURCE_CHECK_INTERVAL
@@ -260,12 +333,18 @@ class VivintCameraEntity(VivintEntity, Camera):
         # Set before the lookup, so lookups that fail are limited too
         self.__last_source_check = now
         generation = self.__online_generation
+        # A camera reported offline stays available only while a source plays, so
+        # its sources are tried even when it has only one
+        offline = not self.device.is_online
+        played = False
         try:
             urls = await self._async_source_urls()
             if generation != self.__online_generation:
                 return  # Stale: the camera went online or offline, or is removed
             self._use_first_source(urls)
-            if len(urls) > 1:  # with only one source there's nothing to choose
+            if offline:
+                played = await self._async_find_source(urls) is not None
+            elif len(urls) > 1:  # with only one source there's nothing to choose
                 await self._async_find_source(urls)
         except Exception:
             _LOGGER.debug(
@@ -276,6 +355,8 @@ class VivintCameraEntity(VivintEntity, Camera):
             if self.__recheck_source and not self.__removed:
                 self.__recheck_source = False
                 self._create_task(self._async_check_source(force=True))
+        if offline and not played and generation == self.__online_generation:
+            await self._async_offline_stream_failed()
 
     async def _async_find_source(
         self, urls: list[tuple[RtspUrlType, str]] | None = None
@@ -453,7 +534,9 @@ class VivintCameraEntity(VivintEntity, Camera):
         """Return the URLs of the camera's sources, in the order they're tried."""
         await self.device.alarm_panel.get_panel_credentials()
         urls = []
-        for source in SOURCE_NAMES:
+        # The preferred source first; sorting keeps the others in their order
+        preferred = self.__preferred_source
+        for source in sorted(SOURCE_NAMES, key=lambda source: source != preferred):
             try:
                 url = self.device.get_rtsp_access_url(source, self.__hd_stream)
             except (KeyError, IndexError):

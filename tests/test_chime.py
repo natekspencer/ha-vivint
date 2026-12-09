@@ -90,7 +90,8 @@ async def test_no_chime(hass: HomeAssistant, mock_api: MagicMock) -> None:
     sensor_data(mock_api, che=None, ch=None)
     entry = await setup_integration(hass, [Platform.SELECT])
 
-    assert not er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    assert not [entity for entity in entities if entity.translation_key == "chime"]
 
 
 @pytest.mark.parametrize(

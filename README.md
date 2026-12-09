@@ -88,6 +88,8 @@ A camera can stream from three sources, tried in this order:
 
 Each camera streams from the first source that plays. It checks again when Home Assistant starts, when the camera comes back online, when its stream stops playing, and every hour while it's online and streams from a later source than its first, so it moves back to an earlier source once that plays again. Some cameras report direct access but don't stream directly; they use the internal source instead. The `stream_source` attribute of each camera entity says which source it streams from. This replaces the old **RTSP Stream** option.
 
+To have a camera try another source first, set its **Preferred stream source** in the camera device's configuration. For example, choose _Internal_ if the direct stream plays but is slow to start. The camera streams from that source whenever it plays, and falls back to the others in the usual order when it doesn't, checking every hour for the preferred source to play again. _Auto_ uses the usual order, direct first. A preferred source that the camera doesn't have is skipped. The setting applies to both of the camera's entities, HD and SD.
+
 To use a camera's stream in other tools, the **Vivint: Get stream URLs** action (`vivint.get_stream_urls`) returns the URL of each of its sources, and the source it streams from. Use the SD camera entity for the SD stream's URLs. The URLs hold your Vivint panel's credentials, so only admins can use this action: keep them private. This replaces the old **Log camera RTSP URLs** option.
 
 ```yaml
