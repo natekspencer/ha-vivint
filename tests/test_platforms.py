@@ -49,7 +49,7 @@ EXPECTED_UNIQUE_IDS = {
     Platform.EVENT: {"1-70-doorbell", "1-70-motion"},
     Platform.LIGHT: {"1-51"},
     Platform.LOCK: {"1-30"},
-    Platform.SELECT: {"1-20-chime"},
+    Platform.SELECT: {"1-20-chime", "1-70-preferred_stream_source"},
     Platform.SENSOR: {"1-20", "1-30"},
     Platform.SWITCH: {
         "1-50-is_on",

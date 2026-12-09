@@ -90,6 +90,14 @@
           "trip_wire": "Trip wire",
           "intruder_alert": "Intruder alert"
         }
+      },
+      "preferred_stream_source": {
+        "name": "Preferred stream source",
+        "state": {
+          "auto": "Auto",
+          "internal": "Internal",
+          "external": "External"
+        }
       }
     }
   },

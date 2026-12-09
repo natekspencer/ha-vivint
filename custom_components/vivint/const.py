@@ -21,5 +21,11 @@ CONF_RTSP_STREAM = "rtsp_stream"
 # Replaced by the get_stream_urls action; only read to migrate entries
 CONF_RTSP_URL_LOGGING = "rtsp_url_logging"
 
+# The key of a camera's preferred source select, and of the source in its entity
+# registry options
+PREFERRED_STREAM_SOURCE = "preferred_stream_source"
+# Sent when a camera's preferred source changes, formatted with its camera key
+SIGNAL_PREFERRED_STREAM_SOURCE = f"{DOMAIN}_{{}}_preferred_stream_source"
+
 # Added to a camera's unique id for the entity that streams it in SD
 CAMERA_SD_UNIQUE_ID_SUFFIX = "-sd"
