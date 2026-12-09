@@ -1189,3 +1189,77 @@ async def test_preferred_source_of_an_unreachable_camera_waits_for_its_retry(
 
     assert EXTERNAL_STREAM in await camera.stream_source()
     assert hass.states.get(camera.entity_id).state != STATE_UNAVAILABLE
+
+
+async def test_latest_preferred_source_wins_on_a_camera_reported_offline(
+    hass: HomeAssistant, mock_api: MagicMock, mock_camera_frames: MagicMock
+) -> None:
+    """Test a check in the old order can't undo a newer choice.
+
+    The external source is chosen, then auto while the external one is still
+    being tried.
+    """
+    mock_camera_frames.side_effect = _frames_from(PANEL_STREAM, EXTERNAL_STREAM)
+    _, camera, device = await _setup_camera(
+        hass, mock_api, internal=True, platforms=[Platform.CAMERA, Platform.SELECT]
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    stream = await _open_stream(camera)
+    _poll_camera_online(mock_api, False)
+    await _go_offline(hass, device)
+
+    external_tried = asyncio.Event()
+    release_external = asyncio.Event()
+
+    async def get_image(hass: HomeAssistant, input_source: str, **_) -> bytes:
+        if EXTERNAL_STREAM in input_source:
+            external_tried.set()
+            await release_external.wait()
+        return b"frame"
+
+    mock_camera_frames.side_effect = get_image
+    await hass.services.async_call(
+        SELECT_DOMAIN,
+        SERVICE_SELECT_OPTION,
+        {ATTR_ENTITY_ID: _preferred_source_select(hass), ATTR_OPTION: "external"},
+        blocking=True,
+    )
+    await external_tried.wait()
+    await hass.services.async_call(
+        SELECT_DOMAIN,
+        SERVICE_SELECT_OPTION,
+        {ATTR_ENTITY_ID: _preferred_source_select(hass), ATTR_OPTION: "auto"},
+        blocking=True,
+    )
+    release_external.set()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert PANEL_STREAM in stream.source
+    assert hass.states.get(camera.entity_id).attributes["stream_source"] == "internal"
+
+
+async def test_preferred_source_of_a_camera_reported_offline_is_rechecked_hourly(
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    mock_camera_frames: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test a camera reported offline moves to its choice once that plays."""
+    mock_camera_frames.side_effect = _frames_from(PANEL_STREAM)
+    clock = _Clock(hass, freezer)
+    _, camera, device = await _setup_camera(
+        hass, mock_api, internal=True, platforms=[Platform.CAMERA, Platform.SELECT]
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    stream = await _open_stream(camera)
+    _poll_camera_online(mock_api, False)
+    await _go_offline(hass, device)
+
+    await _prefer_source(hass, "external")
+    assert PANEL_STREAM in stream.source
+
+    mock_camera_frames.side_effect = _frames_from(PANEL_STREAM, EXTERNAL_STREAM)
+    await clock.advance(timedelta(hours=1))
+
+    assert EXTERNAL_STREAM in stream.source
+    assert hass.states.get(camera.entity_id).state != STATE_UNAVAILABLE

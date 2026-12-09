@@ -238,10 +238,7 @@ class VivintCameraEntity(VivintEntity, Camera):
         if preferred == self.__preferred_source:
             return
         self.__preferred_source = preferred
-        if self.device.is_online:
-            self._create_task(self._async_check_source(force=True))
-        elif self.__reachable_while_offline:
-            self._create_task(self._async_check_offline_camera())
+        self._create_task(self._async_check_source(force=True))
 
     def _create_task(self, target: Coroutine[Any, Any, None]) -> None:
         """Run a task that is cancelled if the config entry unloads first."""
@@ -256,6 +253,7 @@ class VivintCameraEntity(VivintEntity, Camera):
         camera stays available if a frame can be read from it.
         """
         generation = self.__online_generation
+        preferred = self.__preferred_source
         try:
             image = await self._async_find_source()
         except Exception:
@@ -270,6 +268,9 @@ class VivintCameraEntity(VivintEntity, Camera):
             self.__last_image = image
             self.__reachable_while_offline = True
             self.async_write_ha_state()
+            if preferred != self.__preferred_source:
+                # The preference changed while the sources were tried in the old order
+                self._create_task(self._async_check_source(force=True))
             await self._async_start_preloaded_stream()
             return
         delay = self.__offline_retry_delay
@@ -279,8 +280,6 @@ class VivintCameraEntity(VivintEntity, Camera):
             delay,
         )
         self.__offline_retry_delay = min(delay * 2, OFFLINE_RETRY_MAX)
-        # Overlapping checks, as after a preference change, keep a single retry
-        self._cancel_offline_retry()
         self.__cancel_offline_retry = async_call_later(
             self.hass, delay, self._retry_offline_check
         )
@@ -306,7 +305,9 @@ class VivintCameraEntity(VivintEntity, Camera):
 
         The camera's preferred source is tried first, if it has one, then the others
         in order: direct, internal, then external. Unless forced, they're checked
-        at most once every SOURCE_CHECK_INTERVAL seconds.
+        at most once every SOURCE_CHECK_INTERVAL seconds. A camera Vivint reports
+        offline is checked too while its stream plays; otherwise its offline check
+        tries it again later.
         """
         now = time.monotonic()
         if self.__checking_source:
@@ -314,7 +315,7 @@ class VivintCameraEntity(VivintEntity, Camera):
             # camera goes offline and back online, so run a forced one after it
             self.__recheck_source |= force
             return
-        if not self.device.is_online or (
+        if not self._is_streamable or (
             not force
             and self.__last_source_check is not None
             and now - self.__last_source_check < SOURCE_CHECK_INTERVAL
