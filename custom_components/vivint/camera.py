@@ -229,12 +229,19 @@ class VivintCameraEntity(VivintEntity, Camera):
 
     @callback
     def _handle_preferred_source(self) -> None:
-        """Check the sources again, starting with the newly preferred one."""
+        """Check the sources again, starting with the newly preferred one.
+
+        An offline camera whose stream doesn't play is already tried again later,
+        in the new order.
+        """
         preferred = get_preferred_source(self.hass, self.device)
         if preferred == self.__preferred_source:
             return
         self.__preferred_source = preferred
-        self._create_task(self._async_check_source(force=True))
+        if self.device.is_online:
+            self._create_task(self._async_check_source(force=True))
+        elif self.__reachable_while_offline:
+            self._create_task(self._async_check_offline_camera())
 
     def _create_task(self, target: Coroutine[Any, Any, None]) -> None:
         """Run a task that is cancelled if the config entry unloads first."""
@@ -272,6 +279,8 @@ class VivintCameraEntity(VivintEntity, Camera):
             delay,
         )
         self.__offline_retry_delay = min(delay * 2, OFFLINE_RETRY_MAX)
+        # Overlapping checks, as after a preference change, keep a single retry
+        self._cancel_offline_retry()
         self.__cancel_offline_retry = async_call_later(
             self.hass, delay, self._retry_offline_check
         )
