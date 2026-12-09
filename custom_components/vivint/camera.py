@@ -277,6 +277,10 @@ class VivintCameraEntity(VivintEntity, Camera):
                 self._create_task(self._async_check_source(force=True))
             await self._async_start_preloaded_stream()
             return
+        await self._async_offline_stream_failed()
+
+    async def _async_offline_stream_failed(self) -> None:
+        """Make a camera reported offline unavailable, and try its stream later."""
         delay = self.__offline_retry_delay
         _LOGGER.debug(
             "%s is offline and its stream doesn't play, trying again in %s",
@@ -310,8 +314,8 @@ class VivintCameraEntity(VivintEntity, Camera):
         The camera's preferred source is tried first, if it has one, then the others
         in order: direct, internal, then external. Unless forced, they're checked
         at most once every SOURCE_CHECK_INTERVAL seconds. A camera Vivint reports
-        offline is checked too while its stream plays; otherwise its offline check
-        tries it again later.
+        offline is checked too while its stream plays. If none of its sources
+        plays, it's unavailable and tried again later, as by its offline check.
         """
         now = time.monotonic()
         if self.__checking_source:
@@ -329,12 +333,18 @@ class VivintCameraEntity(VivintEntity, Camera):
         # Set before the lookup, so lookups that fail are limited too
         self.__last_source_check = now
         generation = self.__online_generation
+        # A camera reported offline stays available only while a source plays, so
+        # its sources are tried even when it has only one
+        offline = not self.device.is_online
+        played = False
         try:
             urls = await self._async_source_urls()
             if generation != self.__online_generation:
                 return  # Stale: the camera went online or offline, or is removed
             self._use_first_source(urls)
-            if len(urls) > 1:  # with only one source there's nothing to choose
+            if offline:
+                played = await self._async_find_source(urls) is not None
+            elif len(urls) > 1:  # with only one source there's nothing to choose
                 await self._async_find_source(urls)
         except Exception:
             _LOGGER.debug(
@@ -345,6 +355,8 @@ class VivintCameraEntity(VivintEntity, Camera):
             if self.__recheck_source and not self.__removed:
                 self.__recheck_source = False
                 self._create_task(self._async_check_source(force=True))
+        if offline and not played and generation == self.__online_generation:
+            await self._async_offline_stream_failed()
 
     async def _async_find_source(
         self, urls: list[tuple[RtspUrlType, str]] | None = None

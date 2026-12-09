@@ -1319,3 +1319,71 @@ async def test_preference_changed_and_back_during_an_offline_check(
 
     assert PANEL_STREAM in stream.source
     assert hass.states.get(camera.entity_id).attributes["stream_source"] == "internal"
+
+
+async def test_camera_reported_offline_is_unavailable_when_no_source_plays(
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    mock_camera_frames: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test a source check of a camera reported offline that finds none playing.
+
+    The camera becomes unavailable, its stream stops, and it's tried again later.
+    """
+    mock_camera_frames.side_effect = _frames_from(PANEL_STREAM, EXTERNAL_STREAM)
+    clock = _Clock(hass, freezer)
+    _, camera, device = await _setup_camera(
+        hass, mock_api, internal=True, platforms=[Platform.CAMERA, Platform.SELECT]
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    _poll_camera_online(mock_api, False)
+    await _go_offline(hass, device)
+    stream = await _open_stream(camera)
+
+    mock_camera_frames.side_effect = _frames_from()
+    await _prefer_source(hass, "external")
+
+    assert hass.states.get(camera.entity_id).state == STATE_UNAVAILABLE
+    assert camera.stream is None
+    stream.stop.assert_awaited_once()
+
+    mock_camera_frames.side_effect = _frames_from(PANEL_STREAM, EXTERNAL_STREAM)
+    await clock.advance(timedelta(minutes=5))
+
+    assert hass.states.get(camera.entity_id).state != STATE_UNAVAILABLE
+    assert EXTERNAL_STREAM in await camera.stream_source()
+
+
+async def test_stream_of_a_camera_reported_offline_that_stops_playing(
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    mock_camera_frames: MagicMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test a camera reported offline with one source is checked when it stops.
+
+    Its only source is tried, as nothing else would make it unavailable.
+    """
+    mock_camera_frames.side_effect = _frames_from(EXTERNAL_STREAM)
+    clock = _Clock(hass, freezer)
+    _, camera, device = await _setup_camera(hass, mock_api)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    _poll_camera_online(mock_api, False)
+    await _go_offline(hass, device)
+    stream = await _open_stream(camera)
+    assert hass.states.get(camera.entity_id).state != STATE_UNAVAILABLE
+
+    mock_camera_frames.side_effect = _frames_from()
+    stream.available = False
+    freezer.tick(timedelta(seconds=60))
+    camera._handle_stream_update()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert hass.states.get(camera.entity_id).state == STATE_UNAVAILABLE
+    assert camera.stream is None
+
+    mock_camera_frames.side_effect = _frames_from(EXTERNAL_STREAM)
+    await clock.advance(timedelta(minutes=5))
+
+    assert hass.states.get(camera.entity_id).state != STATE_UNAVAILABLE
