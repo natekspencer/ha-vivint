@@ -171,6 +171,9 @@ class VivintCameraEntity(VivintEntity, Camera):
         self.__last_source_check: float | None = None
         self.__cancel_fallback_recheck: CALLBACK_TYPE | None = None
         self.__preferred_source: RtspUrlType | None = None
+        # Bumped whenever the preferred source changes, so a check can tell that
+        # it changed while it ran, even if it changed back
+        self.__preference_changes = 0
 
     @property
     def unique_id(self) -> str:
@@ -238,6 +241,7 @@ class VivintCameraEntity(VivintEntity, Camera):
         if preferred == self.__preferred_source:
             return
         self.__preferred_source = preferred
+        self.__preference_changes += 1
         self._create_task(self._async_check_source(force=True))
 
     def _create_task(self, target: Coroutine[Any, Any, None]) -> None:
@@ -253,7 +257,7 @@ class VivintCameraEntity(VivintEntity, Camera):
         camera stays available if a frame can be read from it.
         """
         generation = self.__online_generation
-        preferred = self.__preferred_source
+        preference_changes = self.__preference_changes
         try:
             image = await self._async_find_source()
         except Exception:
@@ -268,8 +272,8 @@ class VivintCameraEntity(VivintEntity, Camera):
             self.__last_image = image
             self.__reachable_while_offline = True
             self.async_write_ha_state()
-            if preferred != self.__preferred_source:
-                # The preference changed while the sources were tried in the old order
+            if preference_changes != self.__preference_changes:
+                # The sources may have been tried in an order that's no longer chosen
                 self._create_task(self._async_check_source(force=True))
             await self._async_start_preloaded_stream()
             return

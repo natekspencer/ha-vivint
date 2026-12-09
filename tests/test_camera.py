@@ -974,14 +974,19 @@ def _preferred_source_select(hass: HomeAssistant) -> str:
     return entity_id
 
 
-async def _prefer_source(hass: HomeAssistant, option: str) -> None:
-    """Choose the test camera's preferred source, and wait for its check."""
+async def _select_source(hass: HomeAssistant, option: str) -> None:
+    """Choose the test camera's preferred source, without waiting for its check."""
     await hass.services.async_call(
         SELECT_DOMAIN,
         SERVICE_SELECT_OPTION,
         {ATTR_ENTITY_ID: _preferred_source_select(hass), ATTR_OPTION: option},
         blocking=True,
     )
+
+
+async def _prefer_source(hass: HomeAssistant, option: str) -> None:
+    """Choose the test camera's preferred source, and wait for its check."""
+    await _select_source(hass, option)
     await hass.async_block_till_done(wait_background_tasks=True)
 
 
@@ -1263,3 +1268,54 @@ async def test_preferred_source_of_a_camera_reported_offline_is_rechecked_hourly
 
     assert EXTERNAL_STREAM in stream.source
     assert hass.states.get(camera.entity_id).state != STATE_UNAVAILABLE
+
+
+async def test_preference_changed_and_back_during_an_offline_check(
+    hass: HomeAssistant, mock_api: MagicMock, mock_camera_frames: MagicMock
+) -> None:
+    """Test an offline check checks again if the preference changed while it ran.
+
+    The external source is chosen while the panel's credentials are looked up,
+    then auto again while the external source is tried, so the preference is
+    the same at both ends of the check.
+    """
+    mock_camera_frames.side_effect = _frames_from(PANEL_STREAM, EXTERNAL_STREAM)
+    _, camera, device = await _setup_camera(
+        hass, mock_api, internal=True, platforms=[Platform.CAMERA, Platform.SELECT]
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    stream = await _open_stream(camera)
+    _poll_camera_online(mock_api, False)
+
+    looking_up = asyncio.Event()
+    release_lookup = asyncio.Event()
+    external_tried = asyncio.Event()
+    release_external = asyncio.Event()
+    lookup = device.alarm_panel.get_panel_credentials
+
+    async def get_panel_credentials(*args, **kwargs) -> dict:
+        looking_up.set()
+        await release_lookup.wait()
+        return await lookup(*args, **kwargs)
+
+    async def get_image(hass: HomeAssistant, input_source: str, **_) -> bytes:
+        if EXTERNAL_STREAM in input_source:
+            external_tried.set()
+            await release_external.wait()
+        return b"frame"
+
+    mock_camera_frames.side_effect = get_image
+    with patch.object(
+        device.alarm_panel, "get_panel_credentials", get_panel_credentials
+    ):
+        device.handle_pubnub_message({"ol": False})
+        await asyncio.wait_for(looking_up.wait(), 5)
+        await _select_source(hass, "external")
+        release_lookup.set()
+        await asyncio.wait_for(external_tried.wait(), 5)
+        await _select_source(hass, "auto")
+        release_external.set()
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert PANEL_STREAM in stream.source
+    assert hass.states.get(camera.entity_id).attributes["stream_source"] == "internal"
