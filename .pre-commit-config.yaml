@@ -15,3 +15,6 @@ repos:
         entry: scripts/update_license_year.sh
         language: system
         pass_filenames: false
+
+ci:
+  autoupdate_schedule: monthly
