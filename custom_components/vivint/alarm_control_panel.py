@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from aiohttp import ClientError
 from vivintpy.devices.alarm_panel import AlarmPanel
 from vivintpy.enums import ArmedState
 from vivintpy.exceptions import (
@@ -12,6 +13,7 @@ from vivintpy.exceptions import (
     VivintSkyApiError,
     VivintSkyGrpcError,
 )
+from vivintpy.proto import security_pb2
 
 from homeassistant.components.alarm_control_panel import (
     AlarmControlPanelEntity,
@@ -109,12 +111,16 @@ class VivintAlarmControlPanelEntity(VivintEntity, AlarmControlPanelEntity):
     @raise_action_errors
     async def async_alarm_arm_home(self, code: str | None = None) -> None:
         """Send arm home command."""
-        await self._async_arm(self.device.arm_stay, AlarmControlPanelState.ARMED_HOME)
+        await self._async_arm(
+            self.device.arm_stay, security_pb2.SECURITY_STATE_ARMED_STAY
+        )
 
     @raise_action_errors
     async def async_alarm_arm_away(self, code: str | None = None) -> None:
         """Send arm away command."""
-        await self._async_arm(self.device.arm_away, AlarmControlPanelState.ARMED_AWAY)
+        await self._async_arm(
+            self.device.arm_away, security_pb2.SECURITY_STATE_ARMED_AWAY
+        )
 
     @raise_action_errors
     async def async_alarm_trigger(self, code: str | None = None) -> None:
@@ -122,7 +128,7 @@ class VivintAlarmControlPanelEntity(VivintEntity, AlarmControlPanelEntity):
         await self.device.trigger_alarm()
 
     async def _async_arm(
-        self, arm: Callable[[], Awaitable[None]], state: AlarmControlPanelState
+        self, arm: Callable[[], Awaitable[None]], state: security_pb2.SecurityState
     ) -> None:
         """Arm the panel, accepting a refusal if it's already in the given state.
 
@@ -135,5 +141,19 @@ class VivintAlarmControlPanelEntity(VivintEntity, AlarmControlPanelEntity):
             # The request failed, rather than being refused
             raise
         except VivintSkyApiError:
-            if self.alarm_state != state:
+            if not await self._async_is_in_state(state):
                 raise
+
+    async def _async_is_in_state(self, state: security_pb2.SecurityState) -> bool:
+        """Return whether the security service confirms the panel's state.
+
+        The service only knows the state of the whole system, which is that of
+        its first partition.
+        """
+        if self.device.partition_id != 1:
+            return False
+        try:
+            response = await self.device.api.get_security_state(self.device.id)
+        except (VivintSkyApiError, ClientError, TimeoutError):
+            return False
+        return response.security_state == state

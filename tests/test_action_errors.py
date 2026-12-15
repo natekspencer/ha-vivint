@@ -15,6 +15,7 @@ from vivintpy.exceptions import (
     VivintSkyApiError,
     VivintSkyGrpcError,
 )
+from vivintpy.proto import security_pb2
 
 from custom_components.vivint.const import DOMAIN
 from homeassistant.const import ATTR_ENTITY_ID, Platform
@@ -153,11 +154,18 @@ async def test_error_types(
     assert err.value.translation_placeholders["error"] == message
 
 
+def set_service_state(mock_api: MagicMock, state: int) -> None:
+    """Set the state that the security service reports."""
+    mock_api.get_security_state.return_value = security_pb2.GetSecurityStateResponse(
+        vendor_device_id="fake-id", security_state=state
+    )
+
+
 @pytest.mark.parametrize(
     ("service", "state"),
     [
-        ("alarm_arm_home", ArmedState.ARMED_STAY),
-        ("alarm_arm_away", ArmedState.ARMED_AWAY),
+        ("alarm_arm_home", security_pb2.SECURITY_STATE_ARMED_STAY),
+        ("alarm_arm_away", security_pb2.SECURITY_STATE_ARMED_AWAY),
     ],
 )
 async def test_refused_when_already_armed(
@@ -165,10 +173,10 @@ async def test_refused_when_already_armed(
     mock_api: MagicMock,
     init_integration: MockConfigEntry,
     service: str,
-    state: ArmedState,
+    state: int,
 ) -> None:
-    """Test arming to the current state is still sent, and a refusal accepted."""
-    get_panel(init_integration).update_data({AlarmPanelAttribute.STATE: state.value})
+    """Test a refusal is accepted if the service confirms the requested state."""
+    set_service_state(mock_api, state)
     mock_api.arm_security.side_effect = REFUSED
 
     await call_alarm(hass, service)
@@ -179,29 +187,66 @@ async def test_refused_when_already_armed(
 @pytest.mark.parametrize(
     ("state", "error"),
     [
-        (ArmedState.ARMED_AWAY, REFUSED),
-        (ArmedState.ARMING_STAY_IN_EXIT_DELAY, REFUSED),
-        (ArmedState.ARMED_STAY, VivintSkyApiAuthenticationError("signed out")),
+        (security_pb2.SECURITY_STATE_DISARMED, REFUSED),
+        (security_pb2.SECURITY_STATE_ARMED_AWAY, REFUSED),
+        (security_pb2.SECURITY_STATE_ARMING_STAY_IN_EXIT_DELAY, REFUSED),
         (
-            ArmedState.ARMED_STAY,
+            security_pb2.SECURITY_STATE_ARMED_STAY,
+            VivintSkyApiAuthenticationError("signed out"),
+        ),
+        (
+            security_pb2.SECURITY_STATE_ARMED_STAY,
             VivintSkyGrpcError("ArmSecurity", grpc.StatusCode.UNAVAILABLE, None),
         ),
-        (ArmedState.ARMED_STAY, TimeoutError()),
+        (security_pb2.SECURITY_STATE_ARMED_STAY, TimeoutError()),
     ],
 )
 async def test_arm_failures_that_are_raised(
     hass: HomeAssistant,
     mock_api: MagicMock,
     init_integration: MockConfigEntry,
-    state: ArmedState,
+    state: int,
     error: Exception,
 ) -> None:
-    """Test a refusal in another state, or a request that failed, is an error."""
-    get_panel(init_integration).update_data({AlarmPanelAttribute.STATE: state.value})
+    """Test a refusal in another state, or a request that failed, is an error.
+
+    Home Assistant showing the panel as armed doesn't change that.
+    """
+    get_panel(init_integration).update_data(
+        {AlarmPanelAttribute.STATE: ArmedState.ARMED_STAY.value}
+    )
+    set_service_state(mock_api, state)
     mock_api.arm_security.side_effect = error
 
     with pytest.raises(HomeAssistantError):
         await call_alarm(hass, "alarm_arm_home")
+
+
+@pytest.mark.parametrize("partition_id", [1, 2])
+async def test_rejected_token_on_the_armed_states_endpoint(
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    init_integration: MockConfigEntry,
+    partition_id: int,
+) -> None:
+    """Test a rejected token is an error, though it's raised like a refusal."""
+    get_panel(init_integration).update_data(
+        {
+            AlarmPanelAttribute.STATE: ArmedState.ARMED_STAY.value,
+            AlarmPanelAttribute.PARTITION_ID: partition_id,
+        }
+    )
+    mock_api.get_security_state.side_effect = [
+        VivintSkyGrpcError("GetSecurityState", code, None)
+        for code in (grpc.StatusCode.UNIMPLEMENTED, grpc.StatusCode.UNAUTHENTICATED)
+    ]
+    mock_api.set_alarm_state.side_effect = VivintSkyApiError("Unauthorized")
+
+    with pytest.raises(HomeAssistantError) as err:
+        await call_alarm(hass, "alarm_arm_home")
+
+    assert err.value.translation_placeholders["error"] == "Unauthorized"
+    mock_api.set_alarm_state.assert_awaited_once()
 
 
 async def test_script_continues_on_error(
