@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import VivintConfigEntry
-from .hub import VivintEntity, VivintHub
+from .hub import VivintEntity, VivintHub, raise_action_errors
 
 
 async def async_setup_entry(
@@ -48,10 +48,12 @@ class VivintLockEntity(VivintEntity, LockEntity):
         """Return a unique ID."""
         return f"{self.device.alarm_panel.id}-{self.device.id}"
 
+    @raise_action_errors
     async def async_lock(self, **kwargs: Any) -> None:
         """Lock the lock."""
         await self.device.lock()
 
+    @raise_action_errors
     async def async_unlock(self, **kwargs: Any) -> None:
         """Unlock the lock."""
         await self.device.unlock()

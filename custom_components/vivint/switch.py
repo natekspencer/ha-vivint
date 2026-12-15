@@ -20,7 +20,13 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import VivintConfigEntry
-from .hub import VivintBaseEntity, VivintHub, has_capability, has_feature
+from .hub import (
+    VivintBaseEntity,
+    VivintHub,
+    has_capability,
+    has_feature,
+    raise_action_errors,
+)
 
 
 async def async_setup_entry(
@@ -125,10 +131,12 @@ class VivintSwitchEntity(VivintBaseEntity, SwitchEntity):
         """Return True if the switch is on."""
         return self.entity_description.is_on(self.device)
 
+    @raise_action_errors
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn on the switch."""
         await self.entity_description.turn_on(self.device)
 
+    @raise_action_errors
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn off the switch."""
         await self.entity_description.turn_off(self.device)

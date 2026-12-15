@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from vivintpy.devices.alarm_panel import AlarmPanel
 from vivintpy.enums import ArmedState
+from vivintpy.exceptions import (
+    VivintSkyApiAuthenticationError,
+    VivintSkyApiError,
+    VivintSkyGrpcError,
+)
 
 from homeassistant.components.alarm_control_panel import (
     AlarmControlPanelEntity,
@@ -18,7 +24,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import VivintConfigEntry
 from .const import CONF_DISARM_CODE
-from .hub import VivintEntity, VivintHub
+from .hub import VivintEntity, VivintHub, raise_action_errors
 
 ATTR_CHANGED_BY_MESSAGE = "changed_by_message"
 
@@ -94,19 +100,40 @@ class VivintAlarmControlPanelEntity(VivintEntity, AlarmControlPanelEntity):
         """Return the current alarm control panel entity state."""
         return ARMED_STATE_MAP.get(self.device.state)
 
+    @raise_action_errors
     async def async_alarm_disarm(self, code: str | None = None) -> None:
         """Send disarm command."""
         if not self.code_format or code == self._disarm_code:
             await self.device.disarm()
 
+    @raise_action_errors
     async def async_alarm_arm_home(self, code: str | None = None) -> None:
         """Send arm home command."""
-        await self.device.arm_stay()
+        await self._async_arm(self.device.arm_stay, AlarmControlPanelState.ARMED_HOME)
 
+    @raise_action_errors
     async def async_alarm_arm_away(self, code: str | None = None) -> None:
         """Send arm away command."""
-        await self.device.arm_away()
+        await self._async_arm(self.device.arm_away, AlarmControlPanelState.ARMED_AWAY)
 
+    @raise_action_errors
     async def async_alarm_trigger(self, code: str | None = None) -> None:
         """Send alarm trigger command."""
         await self.device.trigger_alarm()
+
+    async def _async_arm(
+        self, arm: Callable[[], Awaitable[None]], state: AlarmControlPanelState
+    ) -> None:
+        """Arm the panel, accepting a refusal if it's already in the given state.
+
+        The request is always sent, as the known state could be out of date and
+        skipping it would then leave the panel disarmed.
+        """
+        try:
+            await arm()
+        except (VivintSkyApiAuthenticationError, VivintSkyGrpcError):
+            # The request failed, rather than being refused
+            raise
+        except VivintSkyApiError:
+            if self.alarm_state != state:
+                raise

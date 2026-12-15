@@ -19,7 +19,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import VivintConfigEntry
-from .hub import VivintBaseEntity, VivintHub
+from .hub import VivintBaseEntity, VivintHub, raise_action_errors
 
 SCAN_INTERVAL = timedelta(days=1)
 
@@ -80,6 +80,7 @@ class VivintUpdateEntity(VivintBaseEntity, UpdateEntity):
             latest_version = self.device.software_version
         self._attr_latest_version = latest_version
 
+    @raise_action_errors
     async def async_install(
         self, version: str | None, backup: bool, **kwargs: Any
     ) -> None:

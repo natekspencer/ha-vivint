@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import VivintConfigEntry
-from .hub import VivintEntity, VivintHub
+from .hub import VivintEntity, VivintHub, raise_action_errors
 
 
 async def async_setup_entry(
@@ -65,10 +65,12 @@ class VivintGarageDoorEntity(VivintEntity, CoverEntity):
         """Return a unique ID."""
         return f"{self.device.alarm_panel.id}-{self.device.id}"
 
+    @raise_action_errors
     async def async_close_cover(self, **kwargs: Any) -> None:
         """Close cover."""
         await self.device.close()
 
+    @raise_action_errors
     async def async_open_cover(self, **kwargs: Any) -> None:
         """Open the cover."""
         await self.device.open()
