@@ -22,10 +22,11 @@ from homeassistant.components.alarm_control_panel import (
     CodeFormat,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import VivintConfigEntry
-from .const import CONF_DISARM_CODE
+from .const import CONF_DISARM_CODE, DOMAIN
 from .hub import VivintEntity, VivintHub, raise_action_errors
 
 ATTR_CHANGED_BY_MESSAGE = "changed_by_message"
@@ -105,10 +106,13 @@ class VivintAlarmControlPanelEntity(VivintEntity, AlarmControlPanelEntity):
     @raise_action_errors
     async def async_alarm_disarm(self, code: str | None = None) -> None:
         """Send disarm command."""
-        if not self.code_format or code == self._disarm_code:
-            await self._async_request_state(
-                self.device.disarm, security_pb2.SECURITY_STATE_DISARMED
+        if self.code_format and code != self._disarm_code:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="invalid_disarm_code"
             )
+        await self._async_request_state(
+            self.device.disarm, security_pb2.SECURITY_STATE_DISARMED
+        )
 
     @raise_action_errors
     async def async_alarm_arm_home(self, code: str | None = None) -> None:

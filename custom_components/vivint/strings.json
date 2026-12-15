@@ -159,6 +159,9 @@
     "stream_urls_error": {
       "message": "The stream URLs could not be looked up: {error}"
     },
+    "invalid_disarm_code": {
+      "message": "The disarm code is missing or incorrect."
+    },
     "action_error": {
       "message": "The Vivint request for {name} failed: {error}"
     }
