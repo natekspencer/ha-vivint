@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
+from aiohttp import ClientError
 from vivintpy.devices.alarm_panel import AlarmPanel
 from vivintpy.enums import ArmedState
+from vivintpy.exceptions import (
+    VivintSkyApiAuthenticationError,
+    VivintSkyApiError,
+    VivintSkyGrpcError,
+)
+from vivintpy.proto import security_pb2
 
 from homeassistant.components.alarm_control_panel import (
     AlarmControlPanelEntity,
@@ -18,7 +26,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import VivintConfigEntry
 from .const import CONF_DISARM_CODE
-from .hub import VivintEntity, VivintHub
+from .hub import VivintEntity, VivintHub, raise_action_errors
 
 ATTR_CHANGED_BY_MESSAGE = "changed_by_message"
 
@@ -94,19 +102,60 @@ class VivintAlarmControlPanelEntity(VivintEntity, AlarmControlPanelEntity):
         """Return the current alarm control panel entity state."""
         return ARMED_STATE_MAP.get(self.device.state)
 
+    @raise_action_errors
     async def async_alarm_disarm(self, code: str | None = None) -> None:
         """Send disarm command."""
         if not self.code_format or code == self._disarm_code:
-            await self.device.disarm()
+            await self._async_request_state(
+                self.device.disarm, security_pb2.SECURITY_STATE_DISARMED
+            )
 
+    @raise_action_errors
     async def async_alarm_arm_home(self, code: str | None = None) -> None:
         """Send arm home command."""
-        await self.device.arm_stay()
+        await self._async_request_state(
+            self.device.arm_stay, security_pb2.SECURITY_STATE_ARMED_STAY
+        )
 
+    @raise_action_errors
     async def async_alarm_arm_away(self, code: str | None = None) -> None:
         """Send arm away command."""
-        await self.device.arm_away()
+        await self._async_request_state(
+            self.device.arm_away, security_pb2.SECURITY_STATE_ARMED_AWAY
+        )
 
+    @raise_action_errors
     async def async_alarm_trigger(self, code: str | None = None) -> None:
         """Send alarm trigger command."""
         await self.device.trigger_alarm()
+
+    async def _async_request_state(
+        self, request: Callable[[], Awaitable[None]], state: security_pb2.SecurityState
+    ) -> None:
+        """Arm or disarm the panel, accepting a refusal if it's already in that state.
+
+        The request is always sent, as the known state could be out of date and
+        skipping it would then leave the panel in the wrong one.
+        """
+        try:
+            await request()
+        except (VivintSkyApiAuthenticationError, VivintSkyGrpcError):
+            # The request failed, rather than being refused
+            raise
+        except VivintSkyApiError:
+            if not await self._async_is_in_state(state):
+                raise
+
+    async def _async_is_in_state(self, state: security_pb2.SecurityState) -> bool:
+        """Return whether the security service confirms the panel's state.
+
+        The service only knows the state of the whole system, which is that of
+        its first partition.
+        """
+        if self.device.partition_id != 1:
+            return False
+        try:
+            response = await self.device.api.get_security_state(self.device.id)
+        except (VivintSkyApiError, ClientError, TimeoutError):
+            return False
+        return response.security_state == state

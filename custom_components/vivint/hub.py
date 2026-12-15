@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
+from functools import wraps
 import logging
+from typing import Concatenate
 
-from aiohttp import ClientResponseError
+from aiohttp import ClientError, ClientResponseError
 from aiohttp.client import ClientSession
 from aiohttp.client_exceptions import ClientConnectorError
+import grpc
 from vivintpy.account import Account
 from vivintpy.devices import VivintDevice
 from vivintpy.devices.alarm_panel import AlarmPanel
@@ -20,6 +23,7 @@ from vivintpy.enums import (
     FeatureType as Feature,
 )
 from vivintpy.exceptions import (
+    VivintError,
     VivintSkyApiAuthenticationError,
     VivintSkyApiError,
     VivintSkyApiMfaRequiredError,
@@ -27,7 +31,7 @@ from vivintpy.exceptions import (
 
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, format_mac
 from homeassistant.helpers.entity import DeviceInfo, EntityDescription
@@ -205,6 +209,35 @@ class VivintBaseEntity(CoordinatorEntity):
         self.async_on_remove(
             self.device.on(UPDATE, lambda _: self.async_write_ha_state())
         )
+
+
+def raise_action_errors[T: VivintEntity | VivintBaseEntity, **P](
+    func: Callable[Concatenate[T, P], Awaitable[None]],
+) -> Callable[Concatenate[T, P], Awaitable[None]]:
+    """Raise a failed Vivint request of an entity action as a Home Assistant error.
+
+    Home Assistant treats any other exception as unexpected, so scripts stop on
+    it even with `continue_on_error`.
+    """
+
+    @wraps(func)
+    async def wrapper(self: T, *args: P.args, **kwargs: P.kwargs) -> None:
+        try:
+            await func(self, *args, **kwargs)
+        except (VivintError, ClientError, TimeoutError, grpc.aio.AioRpcError) as err:
+            if isinstance(err, grpc.aio.AioRpcError):
+                # Its string is a multi-line debug dump
+                error = err.details() or err.code().name
+            else:
+                # A timeout has no message of its own
+                error = str(err) or type(err).__name__
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="action_error",
+                translation_placeholders={"name": self.device.name, "error": error},
+            ) from err
+
+    return wrapper
 
 
 class VivintEntity(CoordinatorEntity):

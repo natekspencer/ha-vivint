@@ -20,7 +20,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import VivintConfigEntry
 from .camera import PREFERABLE_SOURCES, SOURCE_NAMES, camera_key
 from .const import DOMAIN, PREFERRED_STREAM_SOURCE, SIGNAL_PREFERRED_STREAM_SOURCE
-from .hub import VivintBaseEntity, VivintHub
+from .hub import VivintBaseEntity, VivintHub, raise_action_errors
 
 # the chime is off, as the Vivint app calls it
 NO_CHIME = "none"
@@ -109,6 +109,7 @@ class VivintChimeEntity(VivintBaseEntity, SelectEntity):
             return None
         return chime.name.lower()
 
+    @raise_action_errors
     async def async_select_option(self, option: str) -> None:
         """Turn the chime off, or on with the chosen sound."""
         if option == NO_CHIME:

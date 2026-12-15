@@ -19,7 +19,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import VivintConfigEntry
-from .hub import VivintBaseEntity, VivintHub, has_capability
+from .hub import VivintBaseEntity, VivintHub, has_capability, raise_action_errors
 
 REBOOT_ENTITY = ButtonEntityDescription(
     key="reboot", device_class=ButtonDeviceClass.RESTART
@@ -66,6 +66,7 @@ class VivintButtonEntity(VivintBaseEntity, ButtonEntity):
             )
         return super().available
 
+    @raise_action_errors
     async def async_press(self) -> None:
         """Handle the button press."""
         await self.device.reboot()

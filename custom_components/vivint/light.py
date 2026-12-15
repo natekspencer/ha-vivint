@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import VivintConfigEntry
-from .hub import VivintEntity, VivintHub
+from .hub import VivintEntity, VivintHub, raise_action_errors
 
 
 async def async_setup_entry(
@@ -61,6 +61,7 @@ class VivintLightEntity(VivintEntity, LightEntity):
         """Return a unique ID."""
         return f"{self.device.alarm_panel.id}-{self.device.id}"
 
+    @raise_action_errors
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn on the light."""
         brightness = kwargs.get(ATTR_BRIGHTNESS)
@@ -73,6 +74,7 @@ class VivintLightEntity(VivintEntity, LightEntity):
             level = byte_to_vivint_level(brightness)
             await self.device.set_level(level)
 
+    @raise_action_errors
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn off the light."""
         await self.device.turn_off()

@@ -29,7 +29,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import VivintConfigEntry
-from .hub import VivintEntity, VivintHub
+from .hub import VivintEntity, VivintHub, raise_action_errors
 
 # Map Vivint HVAC Mode to Home Assistant value
 VIVINT_HVAC_MODE_MAP = {
@@ -202,6 +202,7 @@ class VivintClimate(VivintEntity, ClimateEntity):
         """Return the fan mode."""
         return VIVINT_FAN_MODE_MAP.get(self.device.fan_mode, FAN_ON)
 
+    @raise_action_errors
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         """Set new target fan mode."""
         await self.device.set_state(
@@ -212,6 +213,7 @@ class VivintClimate(VivintEntity, ClimateEntity):
             }
         )
 
+    @raise_action_errors
     async def async_set_hvac_mode(self, hvac_mode: str) -> None:
         """Set new target hvac mode."""
         await self.device.set_state(
@@ -226,6 +228,7 @@ class VivintClimate(VivintEntity, ClimateEntity):
         """Turn the entity off."""
         await self.async_set_hvac_mode(HVACMode.OFF)
 
+    @raise_action_errors
     async def async_set_temperature(self, **kwargs: Any) -> None:
         """Set new target temperature."""
         temp = kwargs.get(ATTR_TEMPERATURE)
