@@ -21,7 +21,7 @@
     "vivintpy"
   ],
   "requirements": [
-    "vivintpy==2026.8.0"
+    "vivintpy==2026.8.1"
   ],
   "version": "0.0.0",
   "zeroconf": [
