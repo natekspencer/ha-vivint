@@ -17,15 +17,15 @@ from vivintpy.exceptions import (
 )
 from vivintpy.proto import security_pb2
 
-from custom_components.vivint.const import DOMAIN
+from custom_components.vivint.const import CONF_DISARM_CODE, DOMAIN
 from homeassistant.const import ATTR_ENTITY_ID, Platform
 from homeassistant.core import Context, HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.config_validation import SCRIPT_SCHEMA
 from homeassistant.helpers.script import Script, async_validate_actions_config
 
-from . import PANEL_ID, MockConfigEntry
+from . import PANEL_ID, MockConfigEntry, setup_integration
 
 REFUSED = VivintSkyApiError("The security service refused")
 RPC_ERROR = grpc.aio.AioRpcError(
@@ -45,7 +45,7 @@ def get_panel(entry: MockConfigEntry) -> Any:
     return entry.runtime_data.account.systems[0].alarm_panels[0]
 
 
-async def call_alarm(hass: HomeAssistant, service: str) -> None:
+async def call_alarm(hass: HomeAssistant, service: str, **data: Any) -> None:
     """Call an alarm panel action."""
     await hass.services.async_call(
         Platform.ALARM_CONTROL_PANEL,
@@ -53,7 +53,8 @@ async def call_alarm(hass: HomeAssistant, service: str) -> None:
         {
             ATTR_ENTITY_ID: get_entity_id(
                 hass, Platform.ALARM_CONTROL_PANEL, str(PANEL_ID)
-            )
+            ),
+            **data,
         },
         blocking=True,
     )
@@ -302,3 +303,30 @@ async def test_script_continues_on_error(
 
     mock_api.arm_security.assert_awaited_once()
     after.assert_awaited_once()
+
+
+@pytest.mark.parametrize("data", [{}, {"code": "4321"}])
+async def test_disarm_with_a_wrong_code(
+    hass: HomeAssistant, mock_api: MagicMock, data: dict[str, str]
+) -> None:
+    """Test a missing or wrong disarm code is an error, and nothing is sent."""
+    await setup_integration(
+        hass, [Platform.ALARM_CONTROL_PANEL], options={CONF_DISARM_CODE: "1234"}
+    )
+
+    with pytest.raises(ServiceValidationError) as err:
+        await call_alarm(hass, "alarm_disarm", **data)
+
+    assert err.value.translation_key == "invalid_disarm_code"
+    mock_api.disarm_security.assert_not_awaited()
+
+
+async def test_disarm_with_the_code(hass: HomeAssistant, mock_api: MagicMock) -> None:
+    """Test the configured code disarms the panel."""
+    await setup_integration(
+        hass, [Platform.ALARM_CONTROL_PANEL], options={CONF_DISARM_CODE: "1234"}
+    )
+
+    await call_alarm(hass, "alarm_disarm", code="1234")
+
+    mock_api.disarm_security.assert_awaited_once()
