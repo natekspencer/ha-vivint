@@ -27,7 +27,7 @@ from homeassistant.helpers.script import Script, async_validate_actions_config
 
 from . import PANEL_ID, MockConfigEntry
 
-REFUSED = VivintSkyApiError("The security service didn't arm the system")
+REFUSED = VivintSkyApiError("The security service refused")
 RPC_ERROR = grpc.aio.AioRpcError(
     grpc.StatusCode.UNAVAILABLE, grpc.aio.Metadata(), grpc.aio.Metadata(), "no route"
 )
@@ -162,26 +162,43 @@ def set_service_state(mock_api: MagicMock, state: int) -> None:
 
 
 @pytest.mark.parametrize(
-    ("service", "state"),
+    ("service", "method", "state"),
     [
-        ("alarm_arm_home", security_pb2.SECURITY_STATE_ARMED_STAY),
-        ("alarm_arm_away", security_pb2.SECURITY_STATE_ARMED_AWAY),
+        ("alarm_arm_home", "arm_security", security_pb2.SECURITY_STATE_ARMED_STAY),
+        ("alarm_arm_away", "arm_security", security_pb2.SECURITY_STATE_ARMED_AWAY),
+        ("alarm_disarm", "disarm_security", security_pb2.SECURITY_STATE_DISARMED),
     ],
 )
-async def test_refused_when_already_armed(
+async def test_refused_when_already_in_the_state(
     hass: HomeAssistant,
     mock_api: MagicMock,
     init_integration: MockConfigEntry,
     service: str,
+    method: str,
     state: int,
 ) -> None:
     """Test a refusal is accepted if the service confirms the requested state."""
     set_service_state(mock_api, state)
-    mock_api.arm_security.side_effect = REFUSED
+    request = getattr(mock_api, method)
+    request.side_effect = REFUSED
 
     await call_alarm(hass, service)
 
-    mock_api.arm_security.assert_awaited_once()
+    request.assert_awaited_once()
+
+
+async def test_refused_disarm_while_armed(
+    hass: HomeAssistant, mock_api: MagicMock, init_integration: MockConfigEntry
+) -> None:
+    """Test a refused disarm is an error if the service says the panel is armed.
+
+    Home Assistant showing the panel as disarmed doesn't change that.
+    """
+    set_service_state(mock_api, security_pb2.SECURITY_STATE_ARMED_STAY)
+    mock_api.disarm_security.side_effect = REFUSED
+
+    with pytest.raises(HomeAssistantError):
+        await call_alarm(hass, "alarm_disarm")
 
 
 @pytest.mark.parametrize(

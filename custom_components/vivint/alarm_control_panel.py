@@ -106,19 +106,21 @@ class VivintAlarmControlPanelEntity(VivintEntity, AlarmControlPanelEntity):
     async def async_alarm_disarm(self, code: str | None = None) -> None:
         """Send disarm command."""
         if not self.code_format or code == self._disarm_code:
-            await self.device.disarm()
+            await self._async_request_state(
+                self.device.disarm, security_pb2.SECURITY_STATE_DISARMED
+            )
 
     @raise_action_errors
     async def async_alarm_arm_home(self, code: str | None = None) -> None:
         """Send arm home command."""
-        await self._async_arm(
+        await self._async_request_state(
             self.device.arm_stay, security_pb2.SECURITY_STATE_ARMED_STAY
         )
 
     @raise_action_errors
     async def async_alarm_arm_away(self, code: str | None = None) -> None:
         """Send arm away command."""
-        await self._async_arm(
+        await self._async_request_state(
             self.device.arm_away, security_pb2.SECURITY_STATE_ARMED_AWAY
         )
 
@@ -127,16 +129,16 @@ class VivintAlarmControlPanelEntity(VivintEntity, AlarmControlPanelEntity):
         """Send alarm trigger command."""
         await self.device.trigger_alarm()
 
-    async def _async_arm(
-        self, arm: Callable[[], Awaitable[None]], state: security_pb2.SecurityState
+    async def _async_request_state(
+        self, request: Callable[[], Awaitable[None]], state: security_pb2.SecurityState
     ) -> None:
-        """Arm the panel, accepting a refusal if it's already in the given state.
+        """Arm or disarm the panel, accepting a refusal if it's already in that state.
 
         The request is always sent, as the known state could be out of date and
-        skipping it would then leave the panel disarmed.
+        skipping it would then leave the panel in the wrong one.
         """
         try:
-            await arm()
+            await request()
         except (VivintSkyApiAuthenticationError, VivintSkyGrpcError):
             # The request failed, rather than being refused
             raise
