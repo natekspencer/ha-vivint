@@ -6,9 +6,14 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from vivintpy.devices.camera import DOORBELL_DING, MOTION_DETECTED
+from vivintpy.devices.climate_thermostat import ClimateThermostat
+from vivintpy.proto.climate_pb2 import ClimateDevice
 
 from custom_components.vivint.const import DOMAIN
-from custom_components.vivint.device_trigger import async_get_triggers
+from custom_components.vivint.device_trigger import (
+    async_get_triggers,
+    async_get_vivint_device,
+)
 from homeassistant.const import CONF_TYPE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
@@ -47,6 +52,25 @@ async def test_other_device_has_no_triggers(
     device_id = get_device_id(hass, init_integration, LOCK_ID)
 
     assert await async_get_triggers(hass, device_id) == []
+
+
+async def test_climate_service_thermostat_has_no_triggers(
+    hass: HomeAssistant, init_integration: MockConfigEntry
+) -> None:
+    """Test a thermostat whose id isn't a number is found and offers no triggers."""
+    panel = init_integration.runtime_data.account.systems[0].alarm_panels[0]
+    thermostat = ClimateThermostat(
+        ClimateDevice(id=f"urn:vivint:google:{PANEL_ID}:fake-device", name="Hallway"),
+        panel,
+    )
+    panel.devices.append(thermostat)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=init_integration.entry_id,
+        identifiers={(DOMAIN, f"{PANEL_ID}-{thermostat.id}")},
+    )
+
+    assert await async_get_vivint_device(hass, device.id) is thermostat
+    assert await async_get_triggers(hass, device.id) == []
 
 
 async def test_unknown_device_raises(
