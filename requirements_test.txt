@@ -1,5 +1,5 @@
 # Integration
-vivintpy==2026.8.1
+vivintpy==2026.9.0
 
 # Home Assistant dependencies of the integration
 ha-ffmpeg
