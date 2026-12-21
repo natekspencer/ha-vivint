@@ -14,7 +14,8 @@ split-on-trailing-comma = false
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-# Let Home Assistant install its httpx alias before respx is imported
-addopts = "-p no:respx"
+# Let Home Assistant install its httpx alias before respx is imported, and run tests in
+# parallel with pytest-xdist, which pytest-homeassistant installs
+addopts = "-p no:respx -n auto"
 pythonpath = ["."]
 testpaths = ["tests"]
