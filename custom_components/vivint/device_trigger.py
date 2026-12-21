@@ -41,16 +41,17 @@ async def async_get_vivint_device(
     if not (identifier := next((id[1] for id in identifiers if id[0] == DOMAIN), None)):
         return None
 
-    [panel_id, vivint_device_id] = [int(item) for item in identifier.split("-")]
+    # Thermostats from the climate service have a URN as their id, not a number
+    panel_id, vivint_device_id = identifier.split("-", 1)
     # A device shared with another integration may report that integration's entry
     for config_entry in hass.config_entries.async_loaded_entries(DOMAIN):
         hub: VivintHub = config_entry.runtime_data
         for system in hub.account.systems:
-            if system.id != panel_id:
+            if str(system.id) != panel_id:
                 continue
             for alarm_panel in system.alarm_panels:
                 for device in alarm_panel.devices:
-                    if device.id == vivint_device_id:
+                    if str(device.id) == vivint_device_id:
                         return device
     return None
 
