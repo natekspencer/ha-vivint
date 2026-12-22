@@ -164,6 +164,9 @@
     },
     "action_error": {
       "message": "The Vivint request for {name} failed: {error}"
+    },
+    "rate_limited": {
+      "message": "Vivint limits how often {name} can be changed. Try again in a minute."
     }
   }
 }

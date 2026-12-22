@@ -27,6 +27,7 @@ from vivintpy.exceptions import (
     VivintSkyApiAuthenticationError,
     VivintSkyApiError,
     VivintSkyApiMfaRequiredError,
+    VivintSkyApiRateLimitError,
 )
 
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
@@ -224,6 +225,13 @@ def raise_action_errors[T: VivintEntity | VivintBaseEntity, **P](
     async def wrapper(self: T, *args: P.args, **kwargs: P.kwargs) -> None:
         try:
             await func(self, *args, **kwargs)
+        except VivintSkyApiRateLimitError as err:
+            # Thermostat changes are limited to a few per minute
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="rate_limited",
+                translation_placeholders={"name": self.device.name},
+            ) from err
         except (VivintError, ClientError, TimeoutError, grpc.aio.AioRpcError) as err:
             if isinstance(err, grpc.aio.AioRpcError):
                 # Its string is a multi-line debug dump
