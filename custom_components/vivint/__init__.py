@@ -17,7 +17,7 @@ from vivintpy.exceptions import (
     VivintSkyApiMfaRequiredError,
 )
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import (
     ATTR_DEVICE_ID,
     ATTR_DOMAIN,
@@ -200,22 +200,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: VivintConfigEntry) -> bo
     stored_devices = device_registry.async_entries_for_config_entry(
         dev_reg, entry.entry_id
     )
-    alarm_panels = [
-        alarm_panel
-        for system in hub.account.systems
-        for alarm_panel in system.alarm_panels
-    ]
-    all_devices = alarm_panels + [
-        device for alarm_panel in alarm_panels for device in alarm_panel.devices
-    ]
-    known_devices = [
-        dev_reg.async_get_device_by_identifier(get_device_id(device), entry.entry_id)
-        for device in all_devices
-    ]
+    known_identifiers = _known_identifiers(hub)
 
-    # Devices that are in the device registry that are not known by the hub can be removed
+    # Devices that are in the device registry that are not known by the hub can be
+    # removed, apart from thermostats of the climate service: it may just be down,
+    # and it reports the ones that are deleted while running
     for device in stored_devices:
-        if device not in known_devices:
+        if not device.identifiers & known_identifiers and not _from_climate_service(
+            device
+        ):
             dev_reg.async_remove_device(device.id)
 
     async def _async_disconnect(ev: Event) -> None:
@@ -227,6 +220,40 @@ async def async_setup_entry(hass: HomeAssistant, entry: VivintConfigEntry) -> bo
     )
 
     return True
+
+
+def _known_identifiers(hub: VivintHub) -> set[tuple[str, str]]:
+    """Return the device registry identifiers of the devices the hub knows."""
+    alarm_panels = [
+        alarm_panel
+        for system in hub.account.systems
+        for alarm_panel in system.alarm_panels
+    ]
+    return {
+        get_device_id(device)
+        for device in alarm_panels
+        + [device for alarm_panel in alarm_panels for device in alarm_panel.devices]
+    }
+
+
+def _from_climate_service(device: device_registry.DeviceEntry) -> bool:
+    """Return True for a thermostat of the climate service, whose id is a URN."""
+    return any(
+        domain == DOMAIN and not identifier.split("-", 1)[-1].isdigit()
+        for domain, identifier in device.identifiers
+    )
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant,
+    entry: VivintConfigEntry,
+    device: device_registry.DeviceEntry,
+) -> bool:
+    """Allow removing a device that is no longer on the account."""
+    # without a loaded account, every device would look missing
+    if entry.state is not ConfigEntryState.LOADED:
+        return False
+    return not device.identifiers & _known_identifiers(entry.runtime_data)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: VivintConfigEntry) -> bool:
