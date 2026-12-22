@@ -16,7 +16,7 @@ from vivintpy.exceptions import (
     VivintSkyApiMfaRequiredError,
 )
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import (
     ATTR_DEVICE_ID,
     ATTR_DOMAIN,
@@ -245,6 +245,9 @@ async def async_remove_config_entry_device(
     device: device_registry.DeviceEntry,
 ) -> bool:
     """Allow removing a device that is no longer on the account."""
+    # without a loaded account, every device would look missing
+    if entry.state is not ConfigEntryState.LOADED:
+        return False
     return not device.identifiers & _known_identifiers(entry.runtime_data)
 
 
