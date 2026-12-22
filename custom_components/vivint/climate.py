@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
 from typing import Any
 
 from vivintpy.const import ThermostatAttribute
@@ -15,7 +13,6 @@ from vivintpy.enums import (
     OperatingMode,
     OperatingState,
 )
-from vivintpy.exceptions import VivintSkyApiRateLimitError
 
 from homeassistant.components.climate import (
     ATTR_TARGET_TEMP_HIGH,
@@ -29,7 +26,6 @@ from homeassistant.components.climate import (
 )
 from homeassistant.const import ATTR_TEMPERATURE, Platform, UnitOfTemperature
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -222,21 +218,19 @@ class VivintClimate(VivintEntity, ClimateEntity):
     @raise_action_errors
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         """Set new target fan mode."""
-        with self._explain_rate_limit():
-            await self.device.set_state(
-                **{
-                    ThermostatAttribute.FAN_MODE: VIVINT_FAN_INV_MODE_MAP.get(
-                        fan_mode, VIVINT_FAN_INV_MODE_MAP.get(self.fan_modes[-1])
-                    )
-                }
-            )
+        await self.device.set_state(
+            **{
+                ThermostatAttribute.FAN_MODE: VIVINT_FAN_INV_MODE_MAP.get(
+                    fan_mode, VIVINT_FAN_INV_MODE_MAP.get(self.fan_modes[-1])
+                )
+            }
+        )
 
     @raise_action_errors
     async def async_set_hvac_mode(self, hvac_mode: str) -> None:
         """Set new target hvac mode."""
         mode = VIVINT_HVAC_INV_MODE_MAP[hvac_mode]
-        with self._explain_rate_limit():
-            await self.device.set_state(**{ThermostatAttribute.OPERATING_MODE: mode})
+        await self.device.set_state(**{ThermostatAttribute.OPERATING_MODE: mode})
 
     async def async_turn_on(self) -> None:
         """Turn the entity on."""
@@ -263,20 +257,7 @@ class VivintClimate(VivintEntity, ClimateEntity):
         )
         if heat is not None or cool is not None:
             # both at once, as Nest enforces a minimum gap between them
-            with self._explain_rate_limit():
-                await self.device.set_set_points(heat=heat, cool=cool)
-
-    @contextmanager
-    def _explain_rate_limit(self) -> Iterator[None]:
-        """Say when Vivint is refusing changes for being too frequent."""
-        try:
-            yield
-        except VivintSkyApiRateLimitError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="thermostat_rate_limited",
-                translation_placeholders={"name": self.device.name},
-            ) from err
+            await self.device.set_set_points(heat=heat, cool=cool)
 
     @staticmethod
     def _changed_target(target: float | None, current: float | None) -> float | None:

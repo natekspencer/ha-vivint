@@ -246,7 +246,7 @@ async def test_rate_limit_is_explained(
     with pytest.raises(HomeAssistantError) as err:
         await call(hass, action, **data)
 
-    assert err.value.translation_key == "thermostat_rate_limited"
+    assert err.value.translation_key == "rate_limited"
 
 
 async def test_stream_adds_updates_and_removes_thermostats(

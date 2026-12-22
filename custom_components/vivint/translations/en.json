@@ -165,7 +165,7 @@
     "action_error": {
       "message": "The Vivint request for {name} failed: {error}"
     },
-    "thermostat_rate_limited": {
+    "rate_limited": {
       "message": "Vivint limits how often {name} can be changed. Try again in a minute."
     }
   }
