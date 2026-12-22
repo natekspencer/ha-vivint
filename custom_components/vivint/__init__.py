@@ -133,9 +133,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: VivintConfigEntry) -> bo
                     hass, f"{DOMAIN}_{entry.entry_id}_add_{platform}", device
                 )
         if isinstance(device, Thermostat):
-            async_dispatcher_send(
-                hass, f"{DOMAIN}_{entry.entry_id}_add_{Platform.CLIMATE}", device
-            )
+            for platform in (Platform.BINARY_SENSOR, Platform.CLIMATE):
+                async_dispatcher_send(
+                    hass, f"{DOMAIN}_{entry.entry_id}_add_{platform}", device
+                )
 
     @callback
     def async_on_device_deleted(device: VivintDevice) -> None:

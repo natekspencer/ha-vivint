@@ -14,6 +14,7 @@ from vivintpy.proto import climate_pb2
 
 from custom_components.vivint.const import DOMAIN
 from custom_components.vivint.device_trigger import async_get_vivint_device
+from homeassistant.components.binary_sensor import DOMAIN as BINARY_SENSOR_DOMAIN
 from homeassistant.components.climate import (
     ATTR_CURRENT_HUMIDITY,
     ATTR_CURRENT_TEMPERATURE,
@@ -33,7 +34,7 @@ from homeassistant.components.climate import (
     HVACMode,
 )
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import ATTR_ENTITY_ID, ATTR_TEMPERATURE, Platform
+from homeassistant.const import ATTR_ENTITY_ID, ATTR_TEMPERATURE, STATE_ON, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
@@ -270,6 +271,26 @@ async def test_stream_adds_updates_and_removes_thermostats(
     await asyncio.sleep(0.05)
     await hass.async_block_till_done()
     assert not registry.async_get_entity_id(CLIMATE_DOMAIN, DOMAIN, UNIQUE_ID)
+
+
+async def test_thermostat_found_after_setup_gets_its_online_sensor(
+    hass: HomeAssistant, service: ClimateService
+) -> None:
+    """Test a thermostat listed after setup gets the online sensor, as at setup."""
+    service.devices = []
+    entry = await setup_integration(hass, [Platform.BINARY_SENSOR, Platform.CLIMATE])
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    online_id = f"{UNIQUE_ID}-online"
+    assert not registry.async_get_entity_id(BINARY_SENSOR_DOMAIN, DOMAIN, online_id)
+    (system,) = entry.runtime_data.account.systems
+
+    system.update_climate_devices([make_device()], snapshot=True)
+    await hass.async_block_till_done()
+
+    sensor_id = registry.async_get_entity_id(BINARY_SENSOR_DOMAIN, DOMAIN, online_id)
+    assert sensor_id
+    assert hass.states.get(sensor_id).state == STATE_ON
 
 
 async def test_device_triggers_find_the_thermostat(
