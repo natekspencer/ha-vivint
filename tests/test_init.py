@@ -15,6 +15,7 @@ from vivintpy.exceptions import (
     VivintSkyApiMfaRequiredError,
 )
 
+from custom_components.vivint import async_remove_config_entry_device
 from custom_components.vivint.const import (
     CONF_DISARM_CODE,
     CONF_HD_STREAM,
@@ -35,6 +36,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from . import (
+    PANEL_ID,
     PASSWORD,
     REFRESH_TOKEN,
     USERNAME,
@@ -42,6 +44,7 @@ from . import (
     create_entry,
     setup_integration,
 )
+from .conftest import LOCK_ID
 
 
 async def test_setup_and_unload(
@@ -155,6 +158,44 @@ async def test_removes_stale_devices(hass: HomeAssistant, mock_api: MagicMock) -
 
     assert device_registry.async_get(stale.id) is None
     assert dr.async_entries_for_config_entry(device_registry, entry.entry_id)
+
+
+async def test_keeps_climate_service_thermostats(
+    hass: HomeAssistant, mock_api: MagicMock
+) -> None:
+    """Test a climate service thermostat missing at setup is kept.
+
+    The service may be down, and its device's automations would lose it.
+    """
+    entry = create_entry(hass)
+    device_registry = dr.async_get(hass)
+    thermostat = device_registry.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, f"{PANEL_ID}-urn:vivint:google:{PANEL_ID}:fake-device")},
+    )
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert device_registry.async_get(thermostat.id) is not None
+
+
+async def test_only_devices_missing_from_the_account_can_be_removed(
+    hass: HomeAssistant, init_integration: MockConfigEntry
+) -> None:
+    """Test a device can be removed by hand once it's no longer on the account."""
+    device_registry = dr.async_get(hass)
+    known = device_registry.async_get_device_by_identifier(
+        (DOMAIN, f"{PANEL_ID}-{LOCK_ID}"), init_integration.entry_id
+    )
+    missing = device_registry.async_get_or_create(
+        config_entry_id=init_integration.entry_id,
+        identifiers={(DOMAIN, f"{PANEL_ID}-urn:vivint:google:{PANEL_ID}:gone")},
+    )
+    assert known is not None
+
+    assert not await async_remove_config_entry_device(hass, init_integration, known)
+    assert await async_remove_config_entry_device(hass, init_integration, missing)
 
 
 async def test_camera_motion_fires_event(
