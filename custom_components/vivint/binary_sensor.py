@@ -41,52 +41,20 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up Vivint binary sensors using config entry."""
-    entities = []
     hub: VivintHub = entry.runtime_data
 
-    for system in hub.account.systems:
-        for alarm_panel in system.alarm_panels:
-            for device in alarm_panel.devices:
-                entities.extend(
-                    VivintBinarySensorEntity(
-                        device=device, hub=hub, entity_description=description
-                    )
-                    for cls, descriptions in BINARY_SENSORS.items()
-                    if isinstance(device, cls)
-                    for description in descriptions
-                )
-                if isinstance(device, WirelessSensor):
-                    entities.append(VivintBinarySensorEntityOld(device=device, hub=hub))
-                elif isinstance(device, Camera):
-                    entities.append(
-                        VivintCameraBinarySensorEntity(
-                            device=device,
-                            hub=hub,
-                            entity_description=ENTITY_DESCRIPTION_MOTION,
-                        )
-                    )
-                if hasattr(device, "is_online"):
-                    entities.append(
-                        VivintBinarySensorEntity(
-                            device=device,
-                            hub=hub,
-                            entity_description=ONLINE_SENSOR_ENTITY_DESCRIPTION,
-                        )
-                    )
-
-    if not entities:
-        return
-
-    async_add_entities(entities)
+    async_add_entities(
+        entity
+        for system in hub.account.systems
+        for alarm_panel in system.alarm_panels
+        for device in alarm_panel.devices
+        for entity in _entities(device, hub)
+    )
 
     @callback
     def async_add_sensor(device: VivintDevice) -> None:
-        """Add Vivint binary sensor."""
-        entities: list[VivintBinarySensorEntityOld] = []
-        if isinstance(device, WirelessSensor):
-            entities.append(VivintBinarySensorEntityOld(device=device, hub=hub))
-
-        async_add_entities(entities)
+        """Add the binary sensors of a device that was discovered after setup."""
+        async_add_entities(_entities(device, hub))
 
     entry.async_on_unload(
         async_dispatcher_connect(
@@ -95,6 +63,33 @@ async def async_setup_entry(
             async_add_sensor,
         )
     )
+
+
+def _entities(device: VivintDevice, hub: VivintHub) -> list[BinarySensorEntity]:
+    """Return the binary sensors of a device."""
+    entities: list[BinarySensorEntity] = [
+        VivintBinarySensorEntity(device=device, hub=hub, entity_description=description)
+        for cls, descriptions in BINARY_SENSORS.items()
+        if isinstance(device, cls)
+        for description in descriptions
+    ]
+    if isinstance(device, WirelessSensor):
+        entities.append(VivintBinarySensorEntityOld(device=device, hub=hub))
+    elif isinstance(device, Camera):
+        entities.append(
+            VivintCameraBinarySensorEntity(
+                device=device, hub=hub, entity_description=ENTITY_DESCRIPTION_MOTION
+            )
+        )
+    if hasattr(device, "is_online"):
+        entities.append(
+            VivintBinarySensorEntity(
+                device=device,
+                hub=hub,
+                entity_description=ONLINE_SENSOR_ENTITY_DESCRIPTION,
+            )
+        )
+    return entities
 
 
 @dataclass
