@@ -202,20 +202,31 @@ async def test_no_device_can_be_removed_without_a_loaded_account(
     hass: HomeAssistant, mock_api: MagicMock
 ) -> None:
     """Test a failed sign-in or an unload doesn't make every device removable."""
+    connect = mock_api.connect.side_effect
     mock_api.connect.side_effect = VivintSkyApiAuthenticationError("Rejected")
     entry = create_entry(hass)
     device_registry = dr.async_get(hass)
     (panel,) = dr.async_entries_for_config_entry(device_registry, entry.entry_id)
+    missing = device_registry.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, f"{PANEL_ID}-urn:vivint:google:{PANEL_ID}:gone")},
+    )
 
     assert not await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert not await async_remove_config_entry_device(hass, entry, panel)
+    assert not await async_remove_config_entry_device(hass, entry, missing)
 
-    mock_api.connect.side_effect = None
+    # once the account loads, only what it no longer has can be removed
+    mock_api.connect.side_effect = connect
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert entry.state is ConfigEntryState.LOADED
     assert not await async_remove_config_entry_device(hass, entry, panel)
+    assert await async_remove_config_entry_device(hass, entry, missing)
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert not await async_remove_config_entry_device(hass, entry, missing)
 
 
 async def test_camera_motion_fires_event(
