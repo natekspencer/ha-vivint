@@ -6,20 +6,25 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from vivintpy.devices import VivintDevice
 from vivintpy.devices.camera import Camera
 from vivintpy.devices.switch import BinarySwitch
+from vivintpy.devices.wireless_sensor import WirelessSensor
 from vivintpy.enums import (
     CapabilityCategoryType as Category,
     CapabilityType as Capability,
     FeatureType as Feature,
+    SensorType,
 )
 
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import VivintConfigEntry
+from .const import DOMAIN
 from .hub import (
     VivintBaseEntity,
     VivintHub,
@@ -47,6 +52,7 @@ async def async_setup_entry(
                             device=device, hub=hub, entity_description=IS_ON
                         )
                     )
+                entities.extend(sensor_bypass_switches(device, hub))
                 if has_capability(device, Category.CAMERA, Capability.CHIME_EXTENDER):
                     entities.append(
                         VivintSwitchEntity(
@@ -68,19 +74,49 @@ async def async_setup_entry(
                         )
                     )
 
-    if not entities:
-        return
+    if entities:
+        async_add_entities(entities)
 
-    async_add_entities(entities)
+    @callback
+    def async_add_switch(device: VivintDevice) -> None:
+        """Add the switches of a newly discovered device."""
+        if entities := sensor_bypass_switches(device, hub):
+            async_add_entities(entities)
+
+    entry.async_on_unload(
+        async_dispatcher_connect(
+            hass, f"{DOMAIN}_{entry.entry_id}_add_switch", async_add_switch
+        )
+    )
+
+
+# Life-safety zones are monitored around the clock and aren't meant to be
+# bypassed; unused zones and repeaters have nothing to bypass
+NOT_BYPASSABLE = {
+    SensorType.CARBON_MONOXIDE,
+    SensorType.FIRE,
+    SensorType.FIRE_WITH_VERIFICATION,
+    SensorType.REPEATER,
+    SensorType.UNUSED,
+}
+
+
+def sensor_bypass_switches(
+    device: VivintDevice, hub: VivintHub
+) -> list[VivintSwitchEntity]:
+    """Return the bypass switch of a wireless sensor that can be bypassed."""
+    if isinstance(device, WirelessSensor) and device.sensor_type not in NOT_BYPASSABLE:
+        return [VivintSwitchEntity(device=device, hub=hub, entity_description=BYPASS)]
+    return []
 
 
 @dataclass
 class VivintSwitchMixin:
     """Vivint switch required keys."""
 
-    is_on: Callable[[BinarySwitch | Camera], bool | None]
-    turn_on: Callable[[BinarySwitch | Camera], bool | None]
-    turn_off: Callable[[BinarySwitch | Camera], bool | None]
+    is_on: Callable[[BinarySwitch | Camera | WirelessSensor], bool | None]
+    turn_on: Callable[[BinarySwitch | Camera | WirelessSensor], bool | None]
+    turn_off: Callable[[BinarySwitch | Camera | WirelessSensor], bool | None]
 
 
 @dataclass
@@ -93,6 +129,14 @@ IS_ON = VivintSwitchEntityDescription(
     is_on=lambda device: device.is_on,
     turn_on=lambda device: device.turn_on(),
     turn_off=lambda device: device.turn_off(),
+)
+BYPASS = VivintSwitchEntityDescription(
+    key="bypass",
+    entity_category=EntityCategory.CONFIG,
+    name="Bypass",
+    is_on=lambda device: device.is_bypassed,
+    turn_on=lambda device: device.bypass(),
+    turn_off=lambda device: device.unbypass(),
 )
 CAMERA_CHIME_EXTENDER = VivintSwitchEntityDescription(
     key="chime_extender",
@@ -123,7 +167,7 @@ DETER_MODE = VivintSwitchEntityDescription(
 class VivintSwitchEntity(VivintBaseEntity, SwitchEntity):
     """Vivint Switch."""
 
-    device: BinarySwitch | Camera
+    device: BinarySwitch | Camera | WirelessSensor
     entity_description: VivintSwitchEntityDescription
 
     @property

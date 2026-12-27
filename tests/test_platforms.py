@@ -52,6 +52,7 @@ EXPECTED_UNIQUE_IDS = {
     Platform.SELECT: {"1-20-chime", "1-70-preferred_stream_source"},
     Platform.SENSOR: {"1-20", "1-30"},
     Platform.SWITCH: {
+        "1-20-bypass",
         "1-50-is_on",
         "1-70-chime_extender",
         "1-70-deter_mode",
