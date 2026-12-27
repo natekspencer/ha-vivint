@@ -97,6 +97,8 @@ async def call_alarm(hass: HomeAssistant, service: str, **data: Any) -> None:
             {"option": "piano"},
             "set_sensor_chime",
         ),
+        ("switch", "1-20-bypass", "turn_on", {}, "set_sensor_state"),
+        ("switch", "1-20-bypass", "turn_off", {}, "set_sensor_state"),
         ("switch", "1-50-is_on", "turn_on", {}, "set_switch_state"),
         ("switch", "1-50-is_on", "turn_off", {}, "set_switch_state"),
         ("switch", "1-70-privacy_mode", "turn_on", {}, "set_camera_privacy_mode"),

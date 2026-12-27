@@ -128,7 +128,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: VivintConfigEntry) -> bo
         if getattr(device, "battery_level", None) is not None:
             async_dispatcher_send(hass, f"{DOMAIN}_{entry.entry_id}_add_sensor", device)
         if isinstance(device, WirelessSensor):
-            for platform in (Platform.BINARY_SENSOR, Platform.SELECT):
+            for platform in (Platform.BINARY_SENSOR, Platform.SELECT, Platform.SWITCH):
                 async_dispatcher_send(
                     hass, f"{DOMAIN}_{entry.entry_id}_add_{platform}", device
                 )
